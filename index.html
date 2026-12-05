@@ -639,10 +639,12 @@
       tRet: 22.0,
       co2: 620,
       tSetpoint: 21.0,
-      // États PID cascade (boucle externe confort + boucle interne vannes)
+      // États PID cascade amortis (zone neutre, rampe servomoteurs et verrouillage séquentiel)
       pidHeatIntegral: 0,
       pidCoolIntegral: 0,
       tSupplyTarget: 21.0,
+      thermalModeLock: "neutral", // "neutral" | "heating" | "cooling"
+      modeSwitchCooldown: 0,
       // États spéciaux de défaut
       filterFouling: false,
       frostFault: false,
@@ -784,6 +786,8 @@
       state.pidHeatIntegral = c.params.v3vHeat || 0;
       state.pidCoolIntegral = c.params.v3vCool || 0;
       state.tSupplyTarget = c.params.tSetpoint || 21.0;
+      state.thermalModeLock = (c.params.v3vHeat || 0) > 0 ? "heating" : (c.params.v3vCool || 0) > 0 ? "cooling" : "neutral";
+      state.modeSwitchCooldown = 0;
       state.co2WasHigh = state.co2 > 1000;
       state.case6Resolved = false;
       state.case9Resolved = false;
@@ -895,9 +899,19 @@
       return Math.max(min, Math.min(max, val));
     }
 
+    // Rampe douce de servomoteur GTB : limite la vitesse de déplacement d'une vanne ou d'un volet par pas de simulation
+    function slewActuator(currentVal, targetVal, maxStep) {
+      const diff = targetVal - currentVal;
+      if (Math.abs(diff) <= maxStep) return targetVal;
+      return currentVal + Math.sign(diff) * maxStep;
+    }
+
     // --- 4. MOTEUR THERMODYNAMIQUE & RÉGULATION PID EN CASCADE ---
     function computePhysics(dtSeconds = 0) {
       const effectiveDt = dtSeconds > 0 ? dtSeconds : 0.4;
+      // Pas maximal des servomoteurs : ~2.5 % par tick (course complète 0->100% en ~48s)
+      const actuatorStep = dtSeconds > 0 ? 2.6 : 0.8;
+      const bypassStep = dtSeconds > 0 ? 3.2 : 1.0;
 
       // 1. Calcul des débits aérauliques réels (nominal 3000 m³/h à 100%)
       const damperFactor = state.dampers / 100;
@@ -908,64 +922,57 @@
       };
       calcFlows();
 
-      // 2. Régulation PID en cascade (Mode Auto : boucle externe confort local -> consigne soufflage bornée -> boucle interne PI vannes)
+      // 2. Régulation PID en cascade amortie (zone neutre ±0,4°C + servomoteurs lents + temporisation chaud/froid)
       if (state.autoMode && !state.fireAlarm && !state.frostFault) {
+        if (dtSeconds > 0 && state.modeSwitchCooldown > 0) {
+          state.modeSwitchCooldown = Math.max(0, state.modeSwitchCooldown - dtSeconds);
+        }
+
         // Modulation ventilation QAI si pic CO2
         if (state.co2 > 1000) {
           const targetFan = clampVal(80 + ((state.co2 - 1000) / 450) * 20, 80, 100);
-          state.fanSup += (targetFan - state.fanSup) * 0.25;
-          state.fanExt += (targetFan - state.fanExt) * 0.25;
+          state.fanSup = slewActuator(state.fanSup, targetFan, 3.0);
+          state.fanExt = slewActuator(state.fanExt, targetFan, 3.0);
           calcFlows();
         }
 
         // Boucle externe : erreur thermique du local (Consigne - T° Reprise)
         const errRoom = state.tSetpoint - state.tRet;
+        const deadband = 0.4; // Zone neutre de ±0,4 °C autour de la consigne
 
-        if (errRoom > 0.1) {
-          // Demande de chauffage : soufflage borné entre +3°C et +10°C au-dessus de T° Reprise (régime établi ~+5 à +8°C)
-          const desiredOffset = clampVal(errRoom * 3.5 + 3.0, 3.0, 10.0);
-          state.tSupplyTarget = state.tRet + desiredOffset;
-
-          // Récupération de chaleur maximale (by-pass 0%) si l'air extrait est plus chaud que l'air extérieur
-          if (state.tRet > state.tExt + 0.5) {
-            state.bypass += (0 - state.bypass) * 0.35;
-          } else {
-            // Si l'air extérieur est plus chaud que la reprise, ouvrir le by-pass pour profiter de l'apport gratuit
-            state.bypass += (100 - state.bypass) * 0.35;
+        // Séquenceur de mode thermique avec hystérésis et verrouillage mutuel des vannes
+        if (errRoom > deadband) {
+          if (state.thermalModeLock !== "heating") {
+            if (state.v3vCool > 0.5) {
+              // Fermer d'abord la batterie froide avant toute bascule vers le chauffage
+              state.v3vCool = slewActuator(state.v3vCool, 0, actuatorStep);
+              state.pidCoolIntegral = 0;
+              state.modeSwitchCooldown = 7.2; // 6 ticks minimum avant inversion
+            } else if (state.modeSwitchCooldown <= 0) {
+              state.thermalModeLock = "heating";
+            }
           }
-        } else if (errRoom < -0.1) {
-          // Demande de rafraîchissement : priorité au Free-Cooling par By-Pass si l'air extérieur est plus frais que la reprise
-          const freeCoolingAvailable = state.tExt < state.tRet - 1.0;
-          if (freeCoolingAvailable) {
-            const targetBypass = clampVal(Math.abs(errRoom) * 55, 25, 100);
-            state.bypass += (targetBypass - state.bypass) * 0.35;
-          } else {
-            // Canicule : fermer le by-pass (0%) pour récupérer la fraîcheur de l'air extrait
-            state.bypass += (0 - state.bypass) * 0.35;
+        } else if (errRoom < -deadband) {
+          if (state.thermalModeLock !== "cooling") {
+            if (state.v3vHeat > 0.5) {
+              // Fermer d'abord la batterie chaude avant toute bascule vers le rafraîchissement
+              state.v3vHeat = slewActuator(state.v3vHeat, 0, actuatorStep);
+              state.pidHeatIntegral = 0;
+              state.modeSwitchCooldown = 7.2; // 6 ticks minimum avant inversion
+            } else if (state.modeSwitchCooldown <= 0) {
+              state.thermalModeLock = "cooling";
+            }
           }
-
-          // Consigne de soufflage bornée entre -4°C et -8.5°C sous T° Reprise (plafonnée à -10°C max anti-courants d'air)
-          const desiredCoolOffset = clampVal(Math.abs(errRoom) * 3.5 + 3.5, 4.0, 8.5);
-          state.tSupplyTarget = Math.max(state.tRet - 10.0, state.tRet - desiredCoolOffset);
         } else {
-          // Bande morte (|errRoom| <= 0.1°C) : maintien neutre proche de T° Reprise (0 à +1.5°C) sans pompage
-          state.tSupplyTarget = state.tRet + clampVal(errRoom * 6.0 + 0.5, 0.0, 1.5);
-          if (state.tRet > state.tExt + 2.0) {
-            const passiveEffNeeded = clampVal((state.tSupplyTarget - state.tExt) / Math.max(0.5, state.tRet - state.tExt), 0, 0.85);
-            const targetBypass = Math.round((1 - passiveEffNeeded / 0.85) * 100);
-            state.bypass += (targetBypass - state.bypass) * 0.25;
-          } else {
-            state.bypass += (15 - state.bypass) * 0.25;
-          }
+          // À l'intérieur de la zone neutre (±0,4 °C) : passage calme en maintien neutre
+          state.thermalModeLock = "neutral";
         }
 
-        // Protection antigivre échangeur préventive en mode Auto
-        const predictedRejet = state.tRet - 0.85 * (1 - state.bypass / 100) * (state.tRet - state.tExt);
-        if (predictedRejet < 1.0 && state.tExt < 0) {
-          state.bypass = clampVal(Math.max(state.bypass, 30), 0, 100);
-        }
+        let targetBypass = state.bypass;
+        let targetV3vHeat = state.v3vHeat;
+        let targetV3vCool = state.v3vCool;
 
-        // Estimation de la température après échangeur pour la boucle interne PI des vannes
+        // Estimation de la température après échangeur pour le calcul de consigne interne
         const nominalEffEst = 0.85;
         const bypassFactorEst = 1 - state.bypass / 100;
         const balanceFactorEst =
@@ -975,39 +982,97 @@
         const estEff = nominalEffEst * bypassFactorEst * (0.45 + 0.55 * balanceFactorEst);
         const estAfterExch = state.tExt + estEff * (state.tRet - state.tExt);
 
-        // Boucle interne PI avec anti-windup sur V3V Chauffage et V3V Froid (verrouillage mutuel)
-        const supplyError = state.tSupplyTarget - estAfterExch;
         const flowRatioCoil = clampVal(state.flowSup / 2400, 0.25, 1.25);
-        // Gain thermique maximal des batteries selon le débit traversant (temps de séjour)
         const maxHeatGain = clampVal(17.5 / Math.pow(flowRatioCoil, 0.35), 11.0, 23.0);
         const maxCoolDrop = clampVal(14.0 / Math.pow(flowRatioCoil, 0.35), 9.0, 19.0);
 
-        if (supplyError > 0.15 && errRoom >= -0.1) {
-          // Mode batterie chaude actif, batterie froide verrouillée à 0%
-          state.v3vCool = 0;
+        if (state.thermalModeLock === "heating") {
+          // Consigne de soufflage bornée entre +3°C et +10°C au-dessus de T° Reprise (+5 à +8°C en régime établi)
+          const desiredOffset = clampVal(errRoom * 2.2 + 4.5, 3.0, 10.0);
+          state.tSupplyTarget = state.tRet + desiredOffset;
+
+          // Récupération maximale de chaleur si l'air repris est plus chaud que l'air extérieur
+          targetBypass = state.tRet > state.tExt + 0.8 ? 0 : 100;
+
+          // Boucle interne PI amortie pour V3V Chauffage (V3V Froid strictement verrouillée à 0%)
+          targetV3vCool = 0;
           state.pidCoolIntegral = 0;
-          const kpHeat = 100 / maxHeatGain;
-          state.pidHeatIntegral = clampVal(state.pidHeatIntegral + supplyError * 14.0 * effectiveDt, 0, 100);
-          const rawHeat = supplyError * kpHeat * 0.65 + state.pidHeatIntegral * 0.35;
-          state.v3vHeat = clampVal(rawHeat, 0, 100);
-        } else if (supplyError < -0.15 && errRoom <= 0.1) {
-          // Mode batterie froide actif uniquement si le free-cooling ne suffit pas
-          state.v3vHeat = 0;
+          const supplyError = state.tSupplyTarget - estAfterExch;
+          if (supplyError > 0.2) {
+            const kpHeat = 100 / maxHeatGain;
+            state.pidHeatIntegral = clampVal(state.pidHeatIntegral + supplyError * 4.5 * effectiveDt, 0, 100);
+            targetV3vHeat = clampVal(supplyError * kpHeat * 0.55 + state.pidHeatIntegral * 0.45, 0, 100);
+          } else {
+            state.pidHeatIntegral = clampVal(state.pidHeatIntegral - 2.0 * effectiveDt, 0, 100);
+            targetV3vHeat = state.pidHeatIntegral * 0.45;
+          }
+        } else if (state.thermalModeLock === "cooling") {
+          // Consigne de soufflage bornée entre -4°C et -8°C sous T° Reprise (-10°C max)
+          const desiredCoolOffset = clampVal(Math.abs(errRoom) * 2.2 + 4.2, 4.0, 8.0);
+          state.tSupplyTarget = Math.max(state.tRet - 10.0, state.tRet - desiredCoolOffset);
+
+          // Priorité au Free-Cooling par By-Pass si l'air extérieur est plus frais que la reprise
+          const freeCoolingAvailable = state.tExt < state.tRet - 1.2;
+          if (freeCoolingAvailable) {
+            targetBypass = clampVal(Math.abs(errRoom) * 45, 30, 100);
+          } else {
+            // Canicule : fermer le by-pass à 0% pour récupérer la fraîcheur de l'air extrait
+            targetBypass = 0;
+          }
+
+          // Boucle interne PI amortie pour V3V Froid (V3V Chauffage strictement verrouillée à 0%)
+          targetV3vHeat = 0;
           state.pidHeatIntegral = 0;
-          const coolNeed = Math.abs(supplyError);
-          const kpCool = 100 / maxCoolDrop;
-          state.pidCoolIntegral = clampVal(state.pidCoolIntegral + coolNeed * 14.0 * effectiveDt, 0, 100);
-          const rawCool = coolNeed * kpCool * 0.65 + state.pidCoolIntegral * 0.35;
-          state.v3vCool = clampVal(rawCool, 0, 100);
+          const coolNeed = estAfterExch - state.tSupplyTarget;
+          if (coolNeed > 0.2) {
+            const kpCool = 100 / maxCoolDrop;
+            state.pidCoolIntegral = clampVal(state.pidCoolIntegral + coolNeed * 4.5 * effectiveDt, 0, 100);
+            targetV3vCool = clampVal(coolNeed * kpCool * 0.55 + state.pidCoolIntegral * 0.45, 0, 100);
+          } else {
+            state.pidCoolIntegral = clampVal(state.pidCoolIntegral - 2.0 * effectiveDt, 0, 100);
+            targetV3vCool = state.pidCoolIntegral * 0.45;
+          }
         } else {
-          // Aucun appoint nécessaire : fermeture douce des deux batteries
-          state.v3vHeat += (0 - state.v3vHeat) * 0.4;
-          state.v3vCool += (0 - state.v3vCool) * 0.4;
-          if (state.v3vHeat < 1) state.v3vHeat = 0;
-          if (state.v3vCool < 1) state.v3vCool = 0;
-          state.pidHeatIntegral *= 0.8;
-          state.pidCoolIntegral *= 0.8;
+          // ZONE NEUTRE (±0,4 °C) : maintien calme de l'équilibre thermique sans oscillation ni bascule chaud/froid
+          state.tSupplyTarget = state.tRet;
+
+          // L'échangeur ajuste doucement le by-pass si l'air extérieur diffère de la reprise, sinon conserve la position
+          if (state.tRet > state.tExt + 2.5) {
+            const passiveEffNeeded = clampVal((state.tRet - state.tExt) / Math.max(0.5, state.tRet - state.tExt), 0, 0.85);
+            targetBypass = Math.round((1 - passiveEffNeeded / 0.85) * 100);
+          } else if (Math.abs(state.tRet - state.tExt) <= 2.5) {
+            targetBypass = 15;
+          }
+
+          // Si une batterie était ouverte pour compenser les pertes par grand froid ou canicule,
+          // on maintient doucement sa position d'équilibre ou on la réduit très lentement si l'échangeur seul suffit
+          const thermalLoadDiff = Math.abs(state.tRet - state.tExt);
+          if (thermalLoadDiff <= 6.0) {
+            // L'échangeur suffit en mi-saison : réduction très douce vers 0 %
+            targetV3vHeat = Math.max(0, state.v3vHeat - 1.5);
+            targetV3vCool = Math.max(0, state.v3vCool - 1.5);
+            state.pidHeatIntegral = targetV3vHeat;
+            state.pidCoolIntegral = targetV3vCool;
+          } else {
+            // Maintien calme de la position d'équilibre atteinte par grand froid ou canicule
+            targetV3vHeat = state.v3vHeat;
+            targetV3vCool = state.v3vCool;
+          }
         }
+
+        // Protection antigivre échangeur préventive en mode Auto
+        const predictedRejet = state.tRet - 0.85 * (1 - targetBypass / 100) * (state.tRet - state.tExt);
+        if (predictedRejet < 1.0 && state.tExt < 0) {
+          targetBypass = clampVal(Math.max(targetBypass, 30), 0, 100);
+        }
+
+        // Application de la rampe douce des servomoteurs (2 à 3 % max par pas)
+        state.bypass = slewActuator(state.bypass, targetBypass, bypassStep);
+        state.v3vHeat = slewActuator(state.v3vHeat, targetV3vHeat, actuatorStep);
+        state.v3vCool = slewActuator(state.v3vCool, targetV3vCool, actuatorStep);
+
+        if (state.v3vHeat < 0.2) state.v3vHeat = 0;
+        if (state.v3vCool < 0.2) state.v3vCool = 0;
       }
 
       // 3. Gestion interactive du défaut antigivre batterie chaude (Cas #9)
