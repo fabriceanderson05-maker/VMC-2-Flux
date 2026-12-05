@@ -1,0 +1,1885 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SIMULATEUR GTB - CTA DOUBLE FLUX</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- jsPDF pour le téléchargement direct du rapport PDF -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+  <!-- Polices Google Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600;700&family=Rajdhani:wght@600;700&display=swap" rel="stylesheet">
+
+  <style>
+    :root {
+      --bg-main: #0b0f17;
+      --bg-panel: #131a26;
+      --bg-subpanel: #0e141f;
+      --border-panel: #1e293b;
+      --accent-cyan: #38bdf8;
+      --accent-green: #22c55e;
+      --accent-orange: #f97316;
+      --accent-red: #ef4444;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    html, body {
+      background-color: var(--bg-main);
+      color: #e2e8f0;
+      font-family: 'Inter', sans-serif;
+      margin: 0;
+      padding: 0;
+      overflow-x: hidden;
+      height: auto;
+    }
+
+    .font-mono-tech {
+      font-family: 'JetBrains Mono', monospace;
+    }
+
+    .font-display {
+      font-family: 'Rajdhani', sans-serif;
+    }
+
+    /* Panneaux SCADA */
+    .scada-panel {
+      background-color: var(--bg-panel);
+      border: 1px solid var(--border-panel);
+      border-radius: 10px;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+    }
+
+    .scada-subpanel {
+      background-color: var(--bg-subpanel);
+      border: 1px solid #1b2536;
+      border-radius: 8px;
+    }
+
+    /* Sliders personnalisés style GTB */
+    input[type="range"].scada-slider {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 100%;
+      height: 8px;
+      background: #263245;
+      border-radius: 999px;
+      outline: none;
+      cursor: pointer;
+    }
+
+    input[type="range"].scada-slider::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      background: #b8e900;
+      border: 2px solid #0b0f17;
+      box-shadow: 0 0 8px rgba(184, 233, 0, 0.65);
+      cursor: pointer;
+      transition: transform 0.1s ease;
+    }
+
+    input[type="range"].scada-slider::-webkit-slider-thumb:hover {
+      transform: scale(1.15);
+    }
+
+    input[type="range"].scada-slider:disabled {
+      opacity: 0.55;
+      cursor: not-allowed;
+    }
+
+    input[type="range"].scada-slider:disabled::-webkit-slider-thumb {
+      background: #38bdf8;
+      box-shadow: 0 0 6px rgba(56, 189, 248, 0.5);
+    }
+
+    /* Animation alarme clignotante */
+    @keyframes alarmPulse {
+      0%, 100% {
+        background-color: rgba(239, 68, 68, 0.22);
+        border-color: #ef4444;
+        box-shadow: 0 0 12px rgba(239, 68, 68, 0.35);
+      }
+      50% {
+        background-color: rgba(239, 68, 68, 0.45);
+        border-color: #f87171;
+        box-shadow: 0 0 22px rgba(239, 68, 68, 0.65);
+      }
+    }
+
+    @keyframes warningPulse {
+      0%, 100% {
+        background-color: rgba(249, 115, 22, 0.18);
+        border-color: #f97316;
+      }
+      50% {
+        background-color: rgba(249, 115, 22, 0.36);
+        border-color: #fbbf24;
+      }
+    }
+
+    .alarm-critical {
+      animation: alarmPulse 1.2s infinite;
+    }
+
+    .alarm-warning {
+      animation: warningPulse 1.8s infinite;
+    }
+
+    /* Scrollbar discrète */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #0b0f17;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #283548;
+      border-radius: 3px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #3b4e68;
+    }
+
+    /* Styles d'impression fallback */
+    @media print {
+      body {
+        background: #ffffff !important;
+        color: #111827 !important;
+      }
+      .no-print {
+        display: none !important;
+      }
+      .scada-panel, .scada-subpanel {
+        background: #ffffff !important;
+        border: 1px solid #cbd5e1 !important;
+        box-shadow: none !important;
+        color: #111827 !important;
+      }
+    }
+  </style>
+</head>
+<body class="flex flex-col">
+
+  <!-- EN-TÊTE / HEADER -->
+  <header class="bg-[#0d121d] border-b border-[#1e293b] px-4 py-3 flex flex-wrap items-center justify-between gap-3 sticky top-0 z-30">
+    <div class="flex items-center gap-3">
+      <div class="w-9 h-9 rounded-lg bg-sky-500/10 border border-sky-400/40 flex items-center justify-center text-sky-400">
+        <!-- Icône échangeur double flux SVG -->
+        <svg class="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M4 7h6l4 10h6" stroke-linecap="round" stroke-linejoin="round"/>
+          <path d="M20 7h-6l-4 10H4" stroke-linecap="round" stroke-linejoin="round" opacity="0.65"/>
+        </svg>
+      </div>
+      <div>
+        <h1 class="font-display text-xl sm:text-2xl font-bold tracking-wider text-white uppercase leading-none">
+          SIMULATEUR GTB - CTA DOUBLE FLUX
+        </h1>
+        <p class="text-xs text-slate-400 mt-0.5">Centrale de Traitement d'Air Double Flux à Échangeur &bull; Supervision &amp; Formation CVC</p>
+      </div>
+    </div>
+
+    <div class="flex items-center gap-3">
+      <!-- Badge état global -->
+      <div id="global-status-badge" class="px-3 py-1.5 rounded-md border border-emerald-500/40 bg-emerald-500/10 text-emerald-400 text-xs font-mono-tech font-semibold flex items-center gap-2">
+        <span id="global-status-dot" class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+        <span id="global-status-text">EN MARCHE &bull; AUTO PID</span>
+      </div>
+
+      <!-- Bouton Générer Rapport PDF -->
+      <button id="btn-export-pdf" onclick="generatePDFReport()" class="no-print bg-white hover:bg-slate-200 active:scale-95 text-slate-900 font-bold text-xs sm:text-sm px-4 py-2 rounded-md shadow-md transition flex items-center gap-2 cursor-pointer">
+        <svg class="w-4 h-4 text-slate-800" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M12 16v-8m0 8l-3-3m3 3l3-3M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2"/>
+        </svg>
+        GÉNÉRER LE RAPPORT PDF
+      </button>
+    </div>
+  </header>
+
+  <!-- CONTENU PRINCIPAL -->
+  <main class="flex-1 p-3 sm:p-4 flex flex-col lg:flex-row gap-4 max-w-[1920px] w-full mx-auto">
+
+    <!-- COLONNE GAUCHE (320px fixe sur desktop) : PARAMÈTRES, 10 CAS PRATIQUES & JOURNAL DE BORD -->
+    <aside class="w-full lg:w-[320px] lg:min-w-[320px] lg:max-w-[320px] flex flex-col gap-4">
+
+      <!-- PANNEAU PARAMÈTRES & ACTIONNEURS -->
+      <section class="scada-panel p-4">
+        <div class="flex items-center justify-between mb-3">
+          <h2 class="text-base font-bold text-[#60a5fa] tracking-wide">Paramètres</h2>
+          <span id="mode-pill" class="text-[11px] font-mono-tech px-2 py-0.5 rounded bg-sky-500/15 text-sky-300 border border-sky-500/30">PID ACTIF</span>
+        </div>
+
+        <!-- Case à cocher Mode automatique -->
+        <label class="flex items-center gap-2.5 p-2.5 rounded-lg bg-[#0e141f] border border-[#1e293b] cursor-pointer mb-3 select-none hover:border-sky-500/40 transition">
+          <input type="checkbox" id="chk-auto-mode" checked class="w-4 h-4 accent-sky-400 rounded cursor-pointer" />
+          <div class="flex-1">
+            <span class="text-sm font-semibold text-white block">Mode automatique</span>
+            <span class="text-[11px] text-slate-400 block">Régulation PID (consigne confort 21°C)</span>
+          </div>
+        </label>
+
+        <!-- Sliders Actionneurs -->
+        <h3 class="text-xs font-bold text-[#60a5fa] uppercase tracking-wider mb-2">Actionneurs</h3>
+        <div class="space-y-3 text-xs">
+          <!-- Ventilateur soufflage -->
+          <div>
+            <div class="flex justify-between mb-1">
+              <span class="text-slate-200 font-medium">Ventilateur soufflage</span>
+              <span id="val-fan-sup" class="font-mono-tech font-bold text-sky-300">80%</span>
+            </div>
+            <input type="range" id="slider-fan-sup" min="0" max="100" value="80" class="scada-slider" />
+          </div>
+
+          <!-- Ventilateur extraction -->
+          <div>
+            <div class="flex justify-between mb-1">
+              <span class="text-slate-200 font-medium">Ventilateur extraction</span>
+              <span id="val-fan-ext" class="font-mono-tech font-bold text-sky-300">80%</span>
+            </div>
+            <input type="range" id="slider-fan-ext" min="0" max="100" value="80" class="scada-slider" />
+          </div>
+
+          <!-- Volet By-Pass échangeur -->
+          <div>
+            <div class="flex justify-between mb-1">
+              <span class="text-slate-200 font-medium">Volet By-Pass échangeur</span>
+              <span id="val-bypass" class="font-mono-tech font-bold text-emerald-400">15%</span>
+            </div>
+            <input type="range" id="slider-bypass" min="0" max="100" value="15" class="scada-slider" />
+          </div>
+
+          <!-- Vanne 3 Voies Chauffage -->
+          <div>
+            <div class="flex justify-between mb-1">
+              <span class="text-slate-200 font-medium">Vanne 3 Voies Chauffage</span>
+              <span id="val-v3v-heat" class="font-mono-tech font-bold text-orange-400">0%</span>
+            </div>
+            <input type="range" id="slider-v3v-heat" min="0" max="100" value="0" class="scada-slider" />
+          </div>
+
+          <!-- Vanne 3 Voies Froid -->
+          <div>
+            <div class="flex justify-between mb-1">
+              <span class="text-slate-200 font-medium">Vanne 3 Voies Froid</span>
+              <span id="val-v3v-cool" class="font-mono-tech font-bold text-cyan-400">0%</span>
+            </div>
+            <input type="range" id="slider-v3v-cool" min="0" max="100" value="0" class="scada-slider" />
+          </div>
+        </div>
+
+        <!-- Conditions extérieures & Reprise -->
+        <div class="mt-4 pt-3 border-t border-[#1e293b]">
+          <h3 class="text-xs font-bold text-[#60a5fa] uppercase tracking-wider mb-2.5">Conditions extérieures</h3>
+          <div class="grid grid-cols-2 gap-2 text-xs">
+            <div class="scada-subpanel p-2">
+              <label for="inp-t-ext" class="text-slate-400 block text-[11px]">T° Ext (°C)</label>
+              <input type="number" id="inp-t-ext" min="-20" max="45" step="0.5" value="15.0" class="mt-1 w-full bg-[#162030] border border-[#2a3950] rounded px-2 py-1 font-mono-tech text-white font-semibold focus:outline-none focus:border-sky-400" />
+            </div>
+            <div class="scada-subpanel p-2">
+              <label for="inp-rh-ext" class="text-slate-400 block text-[11px]">Hygrométrie (%RH)</label>
+              <input type="number" id="inp-rh-ext" min="10" max="100" step="1" value="50" class="mt-1 w-full bg-[#162030] border border-[#2a3950] rounded px-2 py-1 font-mono-tech text-white font-semibold focus:outline-none focus:border-sky-400" />
+            </div>
+            <div class="scada-subpanel p-2 col-span-2 flex items-center justify-between">
+              <label for="inp-t-ret" class="text-slate-300 font-medium text-xs">T° Reprise Locaux (°C)</label>
+              <input type="number" id="inp-t-ret" min="12" max="45" step="0.5" value="22.0" class="w-24 bg-[#162030] border border-[#2a3950] rounded px-2 py-1 font-mono-tech text-amber-300 font-bold text-right focus:outline-none focus:border-sky-400" />
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- PANNEAU 10 CAS PRATIQUES -->
+      <section class="scada-panel p-4">
+        <div class="flex items-center justify-between mb-2.5">
+          <h2 class="text-base font-bold text-[#60a5fa] tracking-wide">10 Cas Pratiques</h2>
+          <span id="active-case-badge" class="text-[11px] font-mono-tech px-2 py-0.5 rounded bg-blue-500/20 text-blue-300 border border-blue-500/30">Cas #1</span>
+        </div>
+
+        <!-- Grille des 10 boutons -->
+        <div id="cases-grid" class="grid grid-cols-2 gap-1.5 mb-3">
+          <!-- Généré dynamiquement en JS -->
+        </div>
+
+        <!-- Encart pédagogique du cas actif -->
+        <div class="scada-subpanel p-3 border-l-4 border-l-sky-400 space-y-2">
+          <div class="flex items-center justify-between gap-2">
+            <h4 id="case-title" class="text-xs font-bold text-white uppercase tracking-wide">1. Confort mi-saison</h4>
+            <span id="case-tag" class="text-[10px] font-mono-tech px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300">NOMINAL</span>
+          </div>
+          <div class="text-[11px] text-slate-300 leading-relaxed">
+            <strong class="text-sky-400">Objectif :</strong> <span id="case-objective">Maintenir 21°C en soufflage avec récupération d'énergie modulée.</span>
+          </div>
+          <div class="text-[11px] text-slate-300 leading-relaxed">
+            <strong class="text-amber-300">Observations :</strong> <span id="case-observe">Flux équilibrés (80%/80%), by-pass légèrement ouvert, batteries à 0%.</span>
+          </div>
+          <div class="text-[11px] bg-[#090d14] p-2 rounded border border-[#1e293b] text-emerald-200/90 leading-relaxed">
+            <strong class="text-emerald-400">Diagnostic attendu :</strong> <span id="case-diagnosis">Fonctionnement nominal à haut rendement sans appoint énergétique.</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- JOURNAL DE BORD -->
+      <section class="scada-panel p-4 flex-1 flex flex-col min-h-[200px]">
+        <div class="flex items-center justify-between mb-2">
+          <h2 class="text-base font-bold text-[#60a5fa] tracking-wide">Journal de Bord</h2>
+          <button onclick="clearEventLog()" class="no-print bg-[#007bff] hover:bg-blue-600 text-white text-[11px] font-semibold px-2.5 py-1 rounded transition cursor-pointer">
+            Effacer l'historique
+          </button>
+        </div>
+        <div id="event-log" class="scada-subpanel p-2.5 flex-1 overflow-y-auto max-h-[210px] font-mono-tech text-[11px] space-y-1.5 text-slate-300">
+          <!-- Entrées du journal -->
+        </div>
+      </section>
+
+    </aside>
+
+    <!-- ZONE PRINCIPALE DROITE : SYNOPTIQUE DOUBLE FLUX, TÉLÉMÉTRIE, ALARMES & GRAPHIQUE -->
+    <div class="flex-1 min-w-0 flex flex-col gap-4">
+
+      <!-- SYNOPTIQUE ANIMÉ DOUBLE FLUX -->
+      <section class="scada-panel p-4">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+          <div class="flex items-center gap-2.5">
+            <h2 class="text-base sm:text-lg font-bold text-[#60a5fa]">Vue CTA double flux</h2>
+            <span class="hidden sm:inline-block text-[11px] font-mono-tech px-2 py-0.5 rounded bg-slate-800/90 text-slate-300 border border-slate-700">Échangeur hexagonal à flux croisés</span>
+          </div>
+          <div class="flex flex-wrap items-center gap-3 text-xs font-mono-tech">
+            <span class="flex items-center gap-1.5 text-sky-400"><span class="w-3 h-1.5 bg-sky-400 inline-block"></span>Air extérieur / Rejet</span>
+            <span class="flex items-center gap-1.5 text-amber-400"><span class="w-3 h-1.5 bg-amber-400 inline-block"></span>Reprise locaux</span>
+            <span class="flex items-center gap-1.5 text-rose-400"><span class="w-3 h-1.5 bg-rose-500 inline-block"></span>Soufflage traité</span>
+          </div>
+        </div>
+
+        <!-- Conteneur Canvas Synoptique (hauteur strictement verrouillée à 360px pour Google Sites) -->
+        <div id="synoptic-wrapper" class="relative w-full h-[360px] min-h-[360px] max-h-[360px] rounded-xl overflow-hidden border border-sky-500/35 shadow-[0_0_25px_rgba(56,189,248,0.12)] bg-[#080c14]">
+          <canvas id="cta-synoptic-canvas" class="w-full h-full block"></canvas>
+        </div>
+
+        <!-- BANDEAU TÉLÉMÉTRIE (7 INDICATEURS CLÉS) -->
+        <div class="grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-7 gap-2 mt-3 text-xs">
+          <div class="scada-subpanel px-2.5 py-2">
+            <span class="text-slate-400 block text-[10px] uppercase">Rendement Éch.</span>
+            <span id="kpi-efficiency" class="font-mono-tech font-bold text-emerald-400 text-sm">70.0%</span>
+          </div>
+          <div class="scada-subpanel px-2.5 py-2">
+            <span class="text-slate-400 block text-[10px] uppercase">Énergie Récup.</span>
+            <span id="kpi-recovered-kw" class="font-mono-tech font-bold text-sky-300 text-sm">4.2 kW</span>
+          </div>
+          <div class="scada-subpanel px-2.5 py-2">
+            <span class="text-slate-400 block text-[10px] uppercase">Puiss. Batteries</span>
+            <span id="kpi-coils-kw" class="font-mono-tech font-bold text-orange-400 text-sm">0.0 kW</span>
+          </div>
+          <div class="scada-subpanel px-2.5 py-2">
+            <span class="text-slate-400 block text-[10px] uppercase">Press. Soufflage</span>
+            <span id="kpi-pressure" class="font-mono-tech font-bold text-emerald-300 text-sm">170 Pa</span>
+          </div>
+          <div class="scada-subpanel px-2.5 py-2">
+            <span class="text-slate-400 block text-[10px] uppercase">ΔP Filtres F7/G4</span>
+            <span id="kpi-filter-dp" class="font-mono-tech font-bold text-slate-200 text-sm">85 Pa</span>
+          </div>
+          <div class="scada-subpanel px-2.5 py-2">
+            <span class="text-slate-400 block text-[10px] uppercase">CO₂ Locaux</span>
+            <span id="kpi-co2" class="font-mono-tech font-bold text-cyan-300 text-sm">620 ppm</span>
+          </div>
+          <div class="scada-subpanel px-2.5 py-2 col-span-2 sm:col-span-1">
+            <span class="text-slate-400 block text-[10px] uppercase">Humidité Abs.</span>
+            <span id="kpi-abs-humidity" class="font-mono-tech font-bold text-slate-200 text-sm">5.3 g/kg</span>
+          </div>
+        </div>
+
+        <!-- BARRE D'ÉTAT / ALARMES -->
+        <div id="alarm-banner" class="mt-3 px-3.5 py-2 rounded-md border border-emerald-500/50 bg-emerald-500/15 text-emerald-400 font-mono-tech text-xs sm:text-sm font-semibold flex items-center justify-between transition-all">
+          <div class="flex items-center gap-2">
+            <span id="alarm-icon">✔</span>
+            <span id="alarm-text">Aucune alarme — Fonctionnement nominal double flux</span>
+          </div>
+          <span id="alarm-code" class="text-[11px] opacity-80">SYS-OK</span>
+        </div>
+      </section>
+
+      <!-- GRAPHIQUE DES TEMPÉRATURES EN TEMPS RÉEL -->
+      <section class="scada-panel p-4 flex flex-col">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+          <h2 class="text-base font-bold text-[#60a5fa]">Graphique des Températures (°C)</h2>
+          <!-- Légende interactive -->
+          <div class="flex flex-wrap items-center gap-2.5 text-xs">
+            <button type="button" onclick="toggleSeries('tSouf')" id="leg-tSouf" class="flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#0e141f] border border-rose-500/50 text-slate-200 cursor-pointer">
+              <span class="w-3 h-1.5 bg-[#f43f5e] inline-block rounded"></span> T° Soufflage
+            </button>
+            <button type="button" onclick="toggleSeries('tExt')" id="leg-tExt" class="flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#0e141f] border border-sky-500/50 text-slate-200 cursor-pointer">
+              <span class="w-3 h-1.5 bg-[#38bdf8] inline-block rounded"></span> T° Extérieure
+            </button>
+            <button type="button" onclick="toggleSeries('tRet')" id="leg-tRet" class="flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#0e141f] border border-amber-500/50 text-slate-200 cursor-pointer">
+              <span class="w-3 h-1.5 bg-[#f59e0b] inline-block rounded"></span> T° Reprise
+            </button>
+            <button type="button" onclick="toggleSeries('tRejet')" id="leg-tRejet" class="flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#0e141f] border border-teal-500/50 text-slate-200 cursor-pointer">
+              <span class="w-3 h-1.5 bg-[#2dd4bf] inline-block rounded"></span> T° Rejetée
+            </button>
+          </div>
+        </div>
+
+        <!-- Conteneur Graphique à hauteur strictement verrouillée (230px) pour iframe Google Sites -->
+        <div id="chart-wrapper" class="relative w-full h-[230px] min-h-[230px] max-h-[230px] overflow-hidden scada-subpanel p-2">
+          <canvas id="temp-chart-canvas" class="w-full h-full block"></canvas>
+        </div>
+      </section>
+
+    </div>
+  </main>
+
+  <script>
+    /**
+     * =========================================================================
+     * SIMULATEUR GTB - CTA DOUBLE FLUX (PHYSIQUE, SYNOPTIQUE HEXAGONAL & PDF)
+     * =========================================================================
+     */
+
+    // --- 1. DÉFINITION DES 10 CAS PRATIQUES ---
+    const PRACTICAL_CASES = [
+      {
+        id: 1,
+        shortTitle: "1. Confort mi-saison",
+        title: "1. Confort mi-saison (Nominal)",
+        tag: "NOMINAL",
+        tagColor: "emerald",
+        autoMode: true,
+        params: {
+          fanSup: 80, fanExt: 80, bypass: 15, v3vHeat: 0, v3vCool: 0, dampers: 100,
+          tExt: 15.0, rhExt: 50, tRet: 22.0, co2: 620, tSetpoint: 21.0,
+          filterFouling: false, frostFault: false, fireAlarm: false
+        },
+        objective: "Assurer un soufflage confortable autour de 21°C en mi-saison uniquement grâce à l'échangeur.",
+        observe: "Débits équilibrés (80% / 80%), légère ouverture du by-pass (~15%), batteries chaude et froide fermées (0%).",
+        diagnosis: "Fonctionnement nominal : la récupération thermique suffit à couvrir les besoins sans consommation d'appoint."
+      },
+      {
+        id: 2,
+        shortTitle: "2. Grand froid (-8°C)",
+        title: "2. Grand froid hivernal (-8°C)",
+        tag: "HIVER",
+        tagColor: "cyan",
+        autoMode: true,
+        params: {
+          fanSup: 85, fanExt: 85, bypass: 0, v3vHeat: 42, v3vCool: 0, dampers: 100,
+          tExt: -8.0, rhExt: 75, tRet: 21.0, co2: 740, tSetpoint: 21.0,
+          filterFouling: false, frostFault: false, fireAlarm: false
+        },
+        objective: "Maintenir 21°C en soufflage par -8°C extérieur en maximisant la récupération d'énergie.",
+        observe: "By-pass fermé à 0% (rendement échangeur ~82%), préchauffage gratuit jusqu'à ~15.8°C puis appoint batterie chaude.",
+        diagnosis: "L'échangeur récupère plus de 13 kW sur l'air extrait, soulageant fortement la batterie chaude."
+      },
+      {
+        id: 3,
+        shortTitle: "3. Givrage échangeur",
+        title: "3. Risque de givrage échangeur",
+        tag: "VIGILANCE",
+        tagColor: "amber",
+        autoMode: false,
+        params: {
+          fanSup: 80, fanExt: 80, bypass: 0, v3vHeat: 55, v3vCool: 0, dampers: 100,
+          tExt: -11.0, rhExt: 85, tRet: 21.0, co2: 780, tSetpoint: 21.0,
+          filterFouling: false, frostFault: false, fireAlarm: false
+        },
+        objective: "Identifier le risque de prise en glace côté air rejeté lors d'un épisode de gel sévère (-11°C).",
+        observe: "T° Rejetée inférieure à 0.5°C alors que le by-pass est bloqué à 0% en mode manuel.",
+        diagnosis: "Risque de colmatage par le givre : ouvrir le volet by-pass (25 à 35%) ou repasser en Mode Automatique."
+      },
+      {
+        id: 4,
+        shortTitle: "4. Canicule (+35°C)",
+        title: "4. Canicule été (+35°C)",
+        tag: "ÉTÉ",
+        tagColor: "orange",
+        autoMode: true,
+        params: {
+          fanSup: 90, fanExt: 90, bypass: 0, v3vHeat: 0, v3vCool: 82, dampers: 100,
+          tExt: 35.0, rhExt: 35, tRet: 24.5, co2: 760, tSetpoint: 19.5,
+          filterFouling: false, frostFault: false, fireAlarm: false
+        },
+        objective: "Rafraîchir l'air neuf caniculaire (35°C) en utilisant l'air repris (24.5°C) pour pré-refroidir.",
+        observe: "By-pass fermé à 0% (récupération de fraîcheur), chute à ~26.4°C dans l'échangeur puis batterie froide active.",
+        diagnosis: "Stratégie été optimale : l'échangeur abaisse la charge frigorifique avant la batterie d'eau glacée."
+      },
+      {
+        id: 5,
+        shortTitle: "5. Free-cooling nuit",
+        title: "5. Free-cooling nocturne (By-Pass 100%)",
+        tag: "ÉCONOMIE",
+        tagColor: "emerald",
+        autoMode: true,
+        params: {
+          fanSup: 95, fanExt: 95, bypass: 100, v3vHeat: 0, v3vCool: 0, dampers: 100,
+          tExt: 14.0, rhExt: 55, tRet: 25.5, co2: 510, tSetpoint: 18.0,
+          filterFouling: false, frostFault: false, fireAlarm: false
+        },
+        objective: "Décharger gratuitement la chaleur accumulée dans les locaux (25.5°C) grâce à l'air frais nocturne (14°C).",
+        observe: "By-pass ouvert à 100% au-dessus de l'échangeur, rendement échangeur à 0%, batterie froide arrêtée (0%).",
+        diagnosis: "Surventilation nocturne gratuite (Free-Cooling) : l'air neuf court-circuite l'échangeur."
+      },
+      {
+        id: 6,
+        shortTitle: "6. Pic CO₂ (1450 ppm)",
+        title: "6. Pic d'occupation / CO₂ élevé (1450 ppm)",
+        tag: "QAI / CO₂",
+        tagColor: "cyan",
+        autoMode: true,
+        params: {
+          fanSup: 100, fanExt: 100, bypass: 10, v3vHeat: 15, v3vCool: 0, dampers: 100,
+          tExt: 13.0, rhExt: 60, tRet: 23.0, co2: 1450, tSetpoint: 21.0,
+          filterFouling: false, frostFault: false, fireAlarm: false
+        },
+        objective: "Garantir la Qualité d'Air Intérieur (QAI) lors d'une forte occupation dépassant le seuil de 1000 ppm.",
+        observe: "Ventilateurs soufflage et extraction forcés à 100% (3000 m³/h), pression réseau élevée (~215 Pa).",
+        diagnosis: "Alerte QAI active : la régulation débits variables (VAV) augmente le renouvellement d'air neuf."
+      },
+      {
+        id: 7,
+        shortTitle: "7. Filtres encrassés",
+        title: "7. Encrassement filtres F7/G4 (ΔP critique)",
+        tag: "MAINTENANCE",
+        tagColor: "amber",
+        autoMode: true,
+        params: {
+          fanSup: 85, fanExt: 85, bypass: 0, v3vHeat: 20, v3vCool: 0, dampers: 100,
+          tExt: 12.0, rhExt: 65, tRet: 21.5, co2: 720, tSetpoint: 21.0,
+          filterFouling: true, frostFault: false, fireAlarm: false
+        },
+        objective: "Détecter le colmatage des médias filtrants via le pressostat différentiel (ΔP).",
+        observe: "ΔP Filtres > 240 Pa, icônes Filtre F7 / G4 en alerte ambre, débit réel réduit de 25%.",
+        diagnosis: "Maintenance préventive requise : remplacer les filtres F7 (air neuf) et G4 (extraction)."
+      },
+      {
+        id: 8,
+        shortTitle: "8. Déséquilibre débits",
+        title: "8. Déséquilibre aéraulique (Surpression/Dépression)",
+        tag: "DÉFAUT",
+        tagColor: "amber",
+        autoMode: false,
+        params: {
+          fanSup: 95, fanExt: 40, bypass: 0, v3vHeat: 10, v3vCool: 0, dampers: 100,
+          tExt: 14.0, rhExt: 55, tRet: 22.0, co2: 680, tSetpoint: 21.0,
+          filterFouling: false, frostFault: false, fireAlarm: false
+        },
+        objective: "Observer l'impact d'un défaut sur le ventilateur d'extraction (40% vs 95% au soufflage).",
+        observe: "Forte surpression soufflage (>230 Pa), chute du rendement thermique de l'échangeur par manque d'air extrait.",
+        diagnosis: "Anomalie variateur ou courroie extraction : rééquilibrer les débits soufflage/extraction."
+      },
+      {
+        id: 9,
+        shortTitle: "9. Défaut antigivre BC",
+        title: "9. Défaut antigivre batterie chaude",
+        tag: "ALARME",
+        tagColor: "red",
+        autoMode: false,
+        params: {
+          fanSup: 0, fanExt: 0, bypass: 0, v3vHeat: 100, v3vCool: 0, dampers: 0,
+          tExt: -6.0, rhExt: 80, tRet: 19.0, co2: 600, tSetpoint: 21.0,
+          filterFouling: false, frostFault: true, fireAlarm: false
+        },
+        objective: "Vérifier la chaîne de sécurité matérielle en cas de risque de gel sur la batterie à eau chaude.",
+        observe: "Arrêt immédiat des deux ventilateurs (0%), fermeture des registres extérieurs, V3V chauffage forcée à 100%.",
+        diagnosis: "Déclenchement thermostat antigivre (< 5°C) : contrôler le circulateur eau chaude et la chaudière."
+      },
+      {
+        id: 10,
+        shortTitle: "10. Alarme incendie",
+        title: "10. Alarme incendie / Désenfumage (Arrêt CTA)",
+        tag: "CRITIQUE",
+        tagColor: "red",
+        autoMode: false,
+        params: {
+          fanSup: 0, fanExt: 0, bypass: 0, v3vHeat: 0, v3vCool: 0, dampers: 0,
+          tExt: 18.0, rhExt: 50, tRet: 36.0, co2: 1900, tSetpoint: 21.0,
+          filterFouling: false, frostFault: false, fireAlarm: true
+        },
+        objective: "Observer la mise en sécurité incendie de la CTA suite à une détection fumée (DAD).",
+        observe: "Arrêt total soufflage et extraction (0%), fermeture des clapets coupe-feu, alarme critique rouge clignotante.",
+        diagnosis: "Mise en sécurité incendie active : ne pas réarmer la CTA avant levée de doute SSI."
+      }
+    ];
+
+    // --- 2. ÉTAT GLOBAL DU SIMULATEUR ---
+    const state = {
+      activeCaseId: 1,
+      autoMode: true,
+      fanSup: 80,
+      fanExt: 80,
+      bypass: 15,
+      v3vHeat: 0,
+      v3vCool: 0,
+      dampers: 100,
+      tExt: 15.0,
+      rhExt: 50,
+      tRet: 22.0,
+      co2: 620,
+      tSetpoint: 21.0,
+      // États spéciaux de défaut
+      filterFouling: false,
+      frostFault: false,
+      fireAlarm: false,
+      // Grandeurs calculées en temps réel
+      tAfterExch: 19.9,
+      tSup: 21.0,
+      tRejet: 17.1,
+      exchEff: 70.0,
+      flowSup: 2400,
+      flowExt: 2400,
+      pressureSup: 170,
+      filterDp: 85,
+      kwRecovered: 4.0,
+      kwCoils: 0.0,
+      absHumidity: 5.3,
+      alarmLevel: "ok", // "ok" | "warning" | "critical"
+      alarmMessage: "Aucune alarme — Fonctionnement nominal double flux",
+      alarmCode: "SYS-OK",
+      // Historique graphique (30 points)
+      history: [],
+      visibleSeries: {
+        tSouf: true,
+        tExt: true,
+        tRet: true,
+        tRejet: true
+      }
+    };
+
+    // --- 3. INITIALISATION UI & ÉVÉNEMENTS ---
+    const dom = {
+      chkAuto: document.getElementById("chk-auto-mode"),
+      modePill: document.getElementById("mode-pill"),
+      sliderFanSup: document.getElementById("slider-fan-sup"),
+      sliderFanExt: document.getElementById("slider-fan-ext"),
+      sliderBypass: document.getElementById("slider-bypass"),
+      sliderV3vHeat: document.getElementById("slider-v3v-heat"),
+      sliderV3vCool: document.getElementById("slider-v3v-cool"),
+      valFanSup: document.getElementById("val-fan-sup"),
+      valFanExt: document.getElementById("val-fan-ext"),
+      valBypass: document.getElementById("val-bypass"),
+      valV3vHeat: document.getElementById("val-v3v-heat"),
+      valV3vCool: document.getElementById("val-v3v-cool"),
+      inpTExt: document.getElementById("inp-t-ext"),
+      inpRhExt: document.getElementById("inp-rh-ext"),
+      inpTRet: document.getElementById("inp-t-ret"),
+      casesGrid: document.getElementById("cases-grid"),
+      activeCaseBadge: document.getElementById("active-case-badge"),
+      caseTitle: document.getElementById("case-title"),
+      caseTag: document.getElementById("case-tag"),
+      caseObjective: document.getElementById("case-objective"),
+      caseObserve: document.getElementById("case-observe"),
+      caseDiagnosis: document.getElementById("case-diagnosis"),
+      eventLog: document.getElementById("event-log"),
+      kpiEfficiency: document.getElementById("kpi-efficiency"),
+      kpiRecoveredKw: document.getElementById("kpi-recovered-kw"),
+      kpiCoilsKw: document.getElementById("kpi-coils-kw"),
+      kpiPressure: document.getElementById("kpi-pressure"),
+      kpiFilterDp: document.getElementById("kpi-filter-dp"),
+      kpiCo2: document.getElementById("kpi-co2"),
+      kpiAbsHumidity: document.getElementById("kpi-abs-humidity"),
+      alarmBanner: document.getElementById("alarm-banner"),
+      alarmIcon: document.getElementById("alarm-icon"),
+      alarmText: document.getElementById("alarm-text"),
+      alarmCode: document.getElementById("alarm-code"),
+      globalStatusBadge: document.getElementById("global-status-badge"),
+      globalStatusDot: document.getElementById("global-status-dot"),
+      globalStatusText: document.getElementById("global-status-text"),
+      synopticCanvas: document.getElementById("cta-synoptic-canvas"),
+      chartCanvas: document.getElementById("temp-chart-canvas")
+    };
+
+    function addLog(message, type = "info") {
+      const now = new Date();
+      const timeStr = now.toTimeString().split(" ")[0];
+      const div = document.createElement("div");
+      let colorClass = "text-slate-300";
+      if (type === "alarm") colorClass = "text-red-400 font-semibold";
+      else if (type === "warn") colorClass = "text-amber-300";
+      else if (type === "success") colorClass = "text-emerald-400";
+      else if (type === "case") colorClass = "text-sky-300 font-semibold";
+
+      div.className = `leading-snug ${colorClass}`;
+      div.textContent = `[${timeStr}] ${message}`;
+      dom.eventLog.prepend(div);
+
+      while (dom.eventLog.children.length > 60) {
+        dom.eventLog.removeChild(dom.eventLog.lastChild);
+      }
+    }
+
+    function clearEventLog() {
+      dom.eventLog.innerHTML = "";
+      addLog("Historique du journal de bord effacé.", "info");
+    }
+
+    function renderCasesButtons() {
+      dom.casesGrid.innerHTML = "";
+      PRACTICAL_CASES.forEach((c) => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.id = `case-btn-${c.id}`;
+        const isDanger = c.tagColor === "red";
+        const isWarn = c.tagColor === "amber" || c.tagColor === "orange";
+        btn.className = `text-left px-2 py-1.5 rounded-md text-[11px] font-semibold transition cursor-pointer border truncate ${
+          c.id === state.activeCaseId
+            ? "bg-sky-500/20 border-sky-400 text-white shadow-[0_0_10px_rgba(56,189,248,0.2)]"
+            : isDanger
+            ? "bg-[#1a1316] hover:bg-red-950/50 border-red-500/30 text-red-200"
+            : isWarn
+            ? "bg-[#191712] hover:bg-amber-950/40 border-amber-500/25 text-amber-100"
+            : "bg-[#0e141f] hover:bg-[#192232] border-[#1e293b] text-slate-200"
+        }`;
+        btn.textContent = c.shortTitle;
+        btn.title = c.title;
+        btn.onclick = () => loadPracticalCase(c.id);
+        dom.casesGrid.appendChild(btn);
+      });
+    }
+
+    function loadPracticalCase(caseId) {
+      const c = PRACTICAL_CASES.find((item) => item.id === caseId);
+      if (!c) return;
+
+      state.activeCaseId = c.id;
+      state.autoMode = c.autoMode;
+      Object.assign(state, c.params);
+
+      syncInputsFromState();
+      renderCasesButtons();
+
+      dom.activeCaseBadge.textContent = `Cas #${c.id}`;
+      dom.caseTitle.textContent = c.title;
+      dom.caseTag.textContent = c.tag;
+      dom.caseObjective.textContent = c.objective;
+      dom.caseObserve.textContent = c.observe;
+      dom.caseDiagnosis.textContent = c.diagnosis;
+
+      const tagStyles = {
+        emerald: "bg-emerald-500/20 text-emerald-300",
+        cyan: "bg-sky-500/20 text-sky-300",
+        amber: "bg-amber-500/20 text-amber-300",
+        orange: "bg-orange-500/20 text-orange-300",
+        red: "bg-red-500/25 text-red-300"
+      };
+      dom.caseTag.className = `text-[10px] font-mono-tech px-1.5 py-0.5 rounded ${tagStyles[c.tagColor] || tagStyles.cyan}`;
+
+      addLog(`Scénario activé : ${c.title}`, "case");
+      computePhysics();
+    }
+
+    function syncInputsFromState() {
+      dom.chkAuto.checked = state.autoMode;
+      dom.sliderFanSup.value = Math.round(state.fanSup);
+      dom.sliderFanExt.value = Math.round(state.fanExt);
+      dom.sliderBypass.value = Math.round(state.bypass);
+      dom.sliderV3vHeat.value = Math.round(state.v3vHeat);
+      dom.sliderV3vCool.value = Math.round(state.v3vCool);
+
+      dom.inpTExt.value = state.tExt;
+      dom.inpRhExt.value = state.rhExt;
+      dom.inpTRet.value = state.tRet;
+
+      const lockActuators = state.autoMode && !state.fireAlarm && !state.frostFault;
+      dom.sliderBypass.disabled = lockActuators;
+      dom.sliderV3vHeat.disabled = lockActuators;
+      dom.sliderV3vCool.disabled = lockActuators;
+
+      dom.modePill.textContent = state.autoMode ? "PID ACTIF" : "MANUEL";
+      dom.modePill.className = state.autoMode
+        ? "text-[11px] font-mono-tech px-2 py-0.5 rounded bg-sky-500/15 text-sky-300 border border-sky-500/30"
+        : "text-[11px] font-mono-tech px-2 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30";
+
+      updateSliderLabels();
+    }
+
+    function updateSliderLabels() {
+      dom.valFanSup.textContent = `${Math.round(state.fanSup)}%`;
+      dom.valFanExt.textContent = `${Math.round(state.fanExt)}%`;
+      dom.valBypass.textContent = `${Math.round(state.bypass)}%`;
+      dom.valV3vHeat.textContent = `${Math.round(state.v3vHeat)}%`;
+      dom.valV3vCool.textContent = `${Math.round(state.v3vCool)}%`;
+    }
+
+    // --- 4. MOTEUR PHYSIQUE & RÉGULATION PID DOUBLE FLUX ---
+    function computePhysics() {
+      // 1. Régulation automatique PID vers la consigne confort (21°C)
+      if (state.autoMode && !state.fireAlarm && !state.frostFault) {
+        if (state.co2 > 1000) {
+          const targetFan = Math.min(100, 80 + ((state.co2 - 1000) / 450) * 20);
+          state.fanSup += (targetFan - state.fanSup) * 0.25;
+          state.fanExt += (targetFan - state.fanExt) * 0.25;
+        }
+
+        const deltaNeed = state.tSetpoint - state.tExt;
+        const canRecoverHeat = state.tRet > state.tExt + 1.0 && deltaNeed > 0.5;
+        const canRecoverCool = state.tRet < state.tExt - 1.0 && deltaNeed < -0.5;
+        const freeCoolingUseful = state.tExt < state.tRet - 1.5 && state.tRet > state.tSetpoint + 1.0;
+
+        if (freeCoolingUseful) {
+          state.bypass += (100 - state.bypass) * 0.3;
+          state.v3vHeat += (0 - state.v3vHeat) * 0.3;
+          state.v3vCool += (0 - state.v3vCool) * 0.3;
+        } else if (canRecoverHeat) {
+          const idealExchTemp = state.tExt + 0.82 * (state.tRet - state.tExt);
+          if (idealExchTemp > state.tSetpoint + 0.4) {
+            const neededEff = Math.max(0, Math.min(0.82, (state.tSetpoint - state.tExt) / (state.tRet - state.tExt)));
+            const targetBypass = Math.round((1 - neededEff / 0.82) * 100);
+            state.bypass += (targetBypass - state.bypass) * 0.25;
+            state.v3vHeat += (0 - state.v3vHeat) * 0.3;
+          } else {
+            state.bypass += (0 - state.bypass) * 0.3;
+            const remainingHeat = Math.max(0, state.tSetpoint - idealExchTemp);
+            const targetHeat = Math.min(100, (remainingHeat / 14) * 100);
+            state.v3vHeat += (targetHeat - state.v3vHeat) * 0.25;
+          }
+          state.v3vCool += (0 - state.v3vCool) * 0.3;
+        } else if (canRecoverCool) {
+          state.bypass += (0 - state.bypass) * 0.3;
+          const idealExchTemp = state.tExt - 0.82 * (state.tExt - state.tRet);
+          const remainingCool = Math.max(0, idealExchTemp - state.tSetpoint);
+          const targetCool = Math.min(100, (remainingCool / 10) * 100);
+          state.v3vCool += (targetCool - state.v3vCool) * 0.25;
+          state.v3vHeat += (0 - state.v3vHeat) * 0.3;
+        } else {
+          state.bypass += (50 - state.bypass) * 0.2;
+          state.v3vHeat += (0 - state.v3vHeat) * 0.3;
+          state.v3vCool += (0 - state.v3vCool) * 0.3;
+        }
+
+        syncInputsFromState();
+      }
+
+      // 2. Calcul des débits aérauliques réels (nominal 3000 m³/h à 100%)
+      const damperFactor = state.dampers / 100;
+      const foulingFactor = state.filterFouling ? 0.75 : 1.0;
+      state.flowSup = Math.round(3000 * (state.fanSup / 100) * damperFactor * foulingFactor);
+      state.flowExt = Math.round(3000 * (state.fanExt / 100) * damperFactor * foulingFactor);
+
+      // Perte de charge filtre & pression réseau
+      state.filterDp = Math.round((state.filterFouling ? 275 : 85) * Math.max(0.2, state.fanSup / 100));
+      const flowRatio = state.flowExt > 0 ? state.flowSup / state.flowExt : 2.0;
+      state.pressureSup = state.flowSup === 0
+        ? 0
+        : Math.round(140 * Math.pow(state.flowSup / 2400, 1.3) * Math.min(1.45, Math.max(0.65, flowRatio)));
+
+      // 3. Calcul thermique de l'échangeur double flux
+      const nominalEff = 0.82;
+      const bypassFactor = 1 - state.bypass / 100;
+      const balanceFactor =
+        Math.max(state.flowSup, state.flowExt) > 0
+          ? Math.min(state.flowSup, state.flowExt) / Math.max(state.flowSup, state.flowExt)
+          : 0;
+
+      const realEff = nominalEff * bypassFactor * (0.45 + 0.55 * balanceFactor);
+      state.exchEff = Math.max(0, realEff * 100);
+
+      state.tAfterExch = state.tExt + realEff * (state.tRet - state.tExt);
+
+      const deltaHeat = (state.v3vHeat / 100) * 16.0;
+      const deltaCool = (state.v3vCool / 100) * 13.0;
+      state.tSup = state.tAfterExch + deltaHeat - deltaCool;
+
+      const heatTransferredToSup = state.tAfterExch - state.tExt;
+      const flowRatioSupExt = state.flowExt > 0 ? state.flowSup / state.flowExt : 0;
+      state.tRejet = state.tRet - heatTransferredToSup * Math.min(1.2, flowRatioSupExt);
+
+      // 4. Puissances thermiques (kW)
+      state.kwRecovered = Math.abs((state.flowSup * 0.34 * (state.tAfterExch - state.tExt)) / 1000);
+      state.kwCoils = Math.abs((state.flowSup * 0.34 * (state.tSup - state.tAfterExch)) / 1000);
+
+      // 5. Humidité absolue (g/kg)
+      const pSat = 6.112 * Math.exp((17.67 * state.tExt) / (state.tExt + 243.5));
+      const pVap = (state.rhExt / 100) * pSat;
+      state.absHumidity = (621.98 * pVap) / (1013.25 - pVap);
+
+      // 6. Évaluation des alarmes GTB
+      evaluateAlarms();
+
+      // 7. Mise à jour télémétrie DOM
+      dom.kpiEfficiency.textContent = `${state.exchEff.toFixed(1)}%`;
+      dom.kpiRecoveredKw.textContent = `${state.kwRecovered.toFixed(1)} kW`;
+      dom.kpiCoilsKw.textContent = `${state.kwCoils.toFixed(1)} kW`;
+      dom.kpiPressure.textContent = `${state.pressureSup} Pa`;
+      dom.kpiFilterDp.textContent = `${state.filterDp} Pa`;
+      dom.kpiCo2.textContent = `${state.co2} ppm`;
+      dom.kpiAbsHumidity.textContent = `${state.absHumidity.toFixed(1)} g/kg`;
+    }
+
+    function evaluateAlarms() {
+      const prevCode = state.alarmCode;
+
+      if (state.fireAlarm) {
+        state.alarmLevel = "critical";
+        state.alarmCode = "ALM-INCENDIE";
+        state.alarmMessage = "ALARME INCENDIE / FUMÉE — Arrêt complet de la CTA (0%) et fermeture clapets coupe-feu !";
+      } else if (state.frostFault) {
+        state.alarmLevel = "critical";
+        state.alarmCode = "ALM-ANTIGEL";
+        state.alarmMessage = "DÉFAUT ANTIGIVRE BATTERIE CHAUDE (< 5°C) — CTA arrêtée, V3V chaud forcée à 100% !";
+      } else if (state.tRejet < 0.5 && state.flowExt > 300 && state.bypass < 20) {
+        state.alarmLevel = "warning";
+        state.alarmCode = "WARN-GIVRE-ECH";
+        state.alarmMessage = `RISQUE DE GIVRAGE ÉCHANGEUR (T° Rejetée = ${state.tRejet.toFixed(1)}°C) — Ouvrir le By-Pass !`;
+      } else if (state.filterFouling || state.filterDp > 240) {
+        state.alarmLevel = "warning";
+        state.alarmCode = "WARN-FILTRE";
+        state.alarmMessage = `ENCRASSEMENT FILTRES F7/G4 (ΔP = ${state.filterDp} Pa > 240 Pa) — Remplacement requis`;
+      } else if (Math.abs(state.fanSup - state.fanExt) > 25 && (state.fanSup > 0 || state.fanExt > 0)) {
+        state.alarmLevel = "warning";
+        state.alarmCode = "WARN-DESEQUILIBRE";
+        state.alarmMessage = `DÉSÉQUILIBRE AÉRAULIQUE (Souf ${Math.round(state.fanSup)}% vs Ext ${Math.round(state.fanExt)}%) — Pression ${state.pressureSup} Pa`;
+      } else if (state.co2 > 1000) {
+        state.alarmLevel = "warning";
+        state.alarmCode = "WARN-CO2-QAI";
+        state.alarmMessage = `ALERTE QUALITÉ D'AIR : CO₂ élevé (${state.co2} ppm > 1000 ppm) — Surventilation active`;
+      } else {
+        state.alarmLevel = "ok";
+        state.alarmCode = "SYS-OK";
+        state.alarmMessage = "Aucune alarme — Fonctionnement nominal double flux";
+      }
+
+      if (prevCode !== state.alarmCode) {
+        if (state.alarmLevel === "critical") addLog(state.alarmMessage, "alarm");
+        else if (state.alarmLevel === "warning") addLog(state.alarmMessage, "warn");
+        else addLog("Retour à la normale : toutes les alarmes sont acquittées.", "success");
+      }
+
+      dom.alarmBanner.classList.remove("alarm-critical", "alarm-warning");
+      if (state.alarmLevel === "critical") {
+        dom.alarmBanner.className = "mt-3 px-3.5 py-2 rounded-md border border-red-500 bg-red-500/25 text-red-300 font-mono-tech text-xs sm:text-sm font-bold flex items-center justify-between alarm-critical";
+        dom.alarmIcon.textContent = "🚨";
+        dom.globalStatusBadge.className = "px-3 py-1.5 rounded-md border border-red-500 bg-red-500/20 text-red-300 text-xs font-mono-tech font-bold flex items-center gap-2";
+        dom.globalStatusDot.className = "w-2 h-2 rounded-full bg-red-500 animate-ping";
+        dom.globalStatusText.textContent = `ALARME CRITIQUE • ${state.alarmCode}`;
+      } else if (state.alarmLevel === "warning") {
+        dom.alarmBanner.className = "mt-3 px-3.5 py-2 rounded-md border border-amber-500 bg-amber-500/20 text-amber-300 font-mono-tech text-xs sm:text-sm font-semibold flex items-center justify-between alarm-warning";
+        dom.alarmIcon.textContent = "⚠️";
+        dom.globalStatusBadge.className = "px-3 py-1.5 rounded-md border border-amber-500/60 bg-amber-500/15 text-amber-300 text-xs font-mono-tech font-semibold flex items-center gap-2";
+        dom.globalStatusDot.className = "w-2 h-2 rounded-full bg-amber-400 animate-pulse";
+        dom.globalStatusText.textContent = `VIGILANCE • ${state.alarmCode}`;
+      } else {
+        dom.alarmBanner.className = "mt-3 px-3.5 py-2 rounded-md border border-emerald-500/50 bg-emerald-500/15 text-emerald-400 font-mono-tech text-xs sm:text-sm font-semibold flex items-center justify-between";
+        dom.alarmIcon.textContent = "✔";
+        dom.globalStatusBadge.className = "px-3 py-1.5 rounded-md border border-emerald-500/40 bg-emerald-500/10 text-emerald-400 text-xs font-mono-tech font-semibold flex items-center gap-2";
+        dom.globalStatusDot.className = "w-2 h-2 rounded-full bg-emerald-400 animate-pulse";
+        dom.globalStatusText.textContent = `EN MARCHE • ${state.autoMode ? "AUTO PID" : "MANUEL"}`;
+      }
+
+      dom.alarmText.textContent = state.alarmMessage;
+      dom.alarmCode.textContent = state.alarmCode;
+    }
+
+    // --- 5. ÉCOUTEURS D'ÉVÉNEMENTS UTILISATEUR ---
+    function bindControls() {
+      dom.chkAuto.addEventListener("change", (e) => {
+        state.autoMode = e.target.checked;
+        syncInputsFromState();
+        addLog(`Passage en mode ${state.autoMode ? "Automatique (PID)" : "Manuel"}`, "info");
+        computePhysics();
+      });
+
+      const sliderBindings = [
+        { el: dom.sliderFanSup, key: "fanSup", label: "Ventilateur soufflage" },
+        { el: dom.sliderFanExt, key: "fanExt", label: "Ventilateur extraction" },
+        { el: dom.sliderBypass, key: "bypass", label: "Volet By-Pass échangeur" },
+        { el: dom.sliderV3vHeat, key: "v3vHeat", label: "Vanne 3 voies chauffage" },
+        { el: dom.sliderV3vCool, key: "v3vCool", label: "Vanne 3 voies froid" }
+      ];
+
+      sliderBindings.forEach(({ el, key, label }) => {
+        el.addEventListener("input", (e) => {
+          state[key] = Number(e.target.value);
+          updateSliderLabels();
+          computePhysics();
+        });
+        el.addEventListener("change", (e) => {
+          addLog(`${label} réglé à ${e.target.value}%`, "info");
+        });
+      });
+
+      const numBindings = [
+        { el: dom.inpTExt, key: "tExt", label: "T° Extérieure", unit: "°C" },
+        { el: dom.inpRhExt, key: "rhExt", label: "Hygrométrie", unit: "%RH" },
+        { el: dom.inpTRet, key: "tRet", label: "T° Reprise Locaux", unit: "°C" }
+      ];
+
+      numBindings.forEach(({ el, key, label, unit }) => {
+        el.addEventListener("input", (e) => {
+          const val = parseFloat(e.target.value);
+          if (!isNaN(val)) {
+            state[key] = val;
+            computePhysics();
+          }
+        });
+        el.addEventListener("change", (e) => {
+          addLog(`${label} modifiée : ${e.target.value} ${unit}`, "info");
+        });
+      });
+    }
+
+    // --- 6. RENDU SYNOPTIQUE DOUBLE FLUX (STYLE RÉFÉRENCE EXTÉRIEUR | CAISSON | LOCAUX) ---
+    let flowPhaseSup = 0;
+    let flowPhaseExt = 0;
+    let fanAngleSup = 0;
+    let fanAngleExt = 0;
+
+    function interpolateHexColor(hex1, hex2, t) {
+      const clamped = Math.max(0, Math.min(1, t));
+      const c1 = parseInt(hex1.slice(1), 16);
+      const c2 = parseInt(hex2.slice(1), 16);
+      const r1 = (c1 >> 16) & 255, g1 = (c1 >> 8) & 255, b1 = c1 & 255;
+      const r2 = (c2 >> 16) & 255, g2 = (c2 >> 8) & 255, b2 = c2 & 255;
+      const r = Math.round(r1 + (r2 - r1) * clamped);
+      const g = Math.round(g1 + (g2 - g1) * clamped);
+      const b = Math.round(b1 + (b2 - b1) * clamped);
+      return `rgb(${r}, ${g}, ${b})`;
+    }
+
+    function getBadgeColorForTemp(temp) {
+      if (state.fireAlarm) return "#ef4444";
+      if (temp <= 8) return "#38bdf8";
+      if (temp <= 18) return "#2dd4bf";
+      if (temp <= 23.5) return "#fb7185";
+      return "#f97316";
+    }
+
+    // Dessine une série de segments rectangulaires animés entre xStart et xEnd
+    function drawAnimatedDashStream(ctx, xStart, xEnd, y, dir, phase, colorStops) {
+      const dashW = 24;
+      const dashH = 9;
+      const period = 36;
+      const minX = Math.min(xStart, xEnd);
+      const maxX = Math.max(xStart, xEnd);
+      const span = Math.max(1, maxX - minX);
+
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(minX, y - dashH, span, dashH * 2);
+      ctx.clip();
+
+      const shift = dir > 0 ? (phase % period) : (period - (phase % period));
+      for (let x = minX - period + shift; x < maxX + period; x += period) {
+        const center = x + dashW / 2;
+        const ratio = Math.max(0, Math.min(1, (center - minX) / span));
+        // Interpolation multi-étapes
+        let color = colorStops[0];
+        if (colorStops.length === 2) {
+          color = interpolateHexColor(colorStops[0], colorStops[1], ratio);
+        } else if (colorStops.length >= 3) {
+          if (ratio < 0.5) {
+            color = interpolateHexColor(colorStops[0], colorStops[1], ratio * 2);
+          } else {
+            color = interpolateHexColor(colorStops[1], colorStops[2], (ratio - 0.5) * 2);
+          }
+        }
+        ctx.fillStyle = color;
+        ctx.fillRect(x, y - dashH / 2, dashW, dashH);
+      }
+      ctx.restore();
+    }
+
+    // Petite flèche directionnelle pleine sous chaque gaine
+    function drawDirectionArrow(ctx, cx, cy, dir, color) {
+      ctx.save();
+      ctx.translate(cx, cy);
+      if (dir < 0) ctx.scale(-1, 1);
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.moveTo(-10, -4);
+      ctx.lineTo(2, -4);
+      ctx.lineTo(2, -8);
+      ctx.lineTo(11, 0);
+      ctx.lineTo(2, 8);
+      ctx.lineTo(2, 4);
+      ctx.lineTo(-10, 4);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+
+    function drawSynoptic() {
+      const canvas = dom.synopticCanvas;
+      const wrapper = canvas.parentElement;
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const width = Math.max(660, Math.floor(wrapper.clientWidth));
+      const height = 360;
+
+      if (canvas.width !== Math.round(width * dpr) || canvas.height !== Math.round(height * dpr)) {
+        canvas.width = Math.round(width * dpr);
+        canvas.height = Math.round(height * dpr);
+        canvas.style.width = "100%";
+        canvas.style.height = `${height}px`;
+      }
+
+      const ctx = canvas.getContext("2d");
+      ctx.save();
+      ctx.scale(dpr, dpr);
+
+      // Fond sombre profond
+      ctx.fillStyle = "#080c14";
+      ctx.fillRect(0, 0, width, height);
+
+      // Mise à jour des phases d'animation selon les débits réels
+      flowPhaseSup += (state.flowSup / 3000) * 1.4;
+      flowPhaseExt += (state.flowExt / 3000) * 1.4;
+      fanAngleSup += (state.fanSup / 100) * 0.16;
+      fanAngleExt += (state.fanExt / 100) * 0.16;
+
+      // Géométrie des 3 zones verticales : Extérieur | Caisson CTA | Locaux
+      const zoneLeftEnd = Math.round(width * 0.225);
+      const zoneRightStart = Math.round(width * 0.775);
+
+      // Deux lignes verticales pointillées séparant les zones
+      ctx.save();
+      ctx.strokeStyle = "#263248";
+      ctx.lineWidth = 2;
+      ctx.setLineDash([6, 6]);
+      ctx.beginPath();
+      ctx.moveTo(zoneLeftEnd, 0);
+      ctx.lineTo(zoneLeftEnd, height);
+      ctx.moveTo(zoneRightStart, 0);
+      ctx.lineTo(zoneRightStart, height);
+      ctx.stroke();
+      ctx.restore();
+
+      // Titres des zones supérieures
+      ctx.fillStyle = "#3b4963";
+      ctx.font = "600 13px 'Inter', sans-serif";
+      ctx.textAlign = "left";
+      ctx.fillText("Extérieur", 24, 30);
+      ctx.textAlign = "right";
+      ctx.fillText("Locaux", width - 24, 30);
+
+      // Titre central "VMC / CTA DOUBLE FLUX" en dégradé cyan
+      const titleGrad = ctx.createLinearGradient(width * 0.32, 0, width * 0.68, 0);
+      titleGrad.addColorStop(0, "#1d4ed8");
+      titleGrad.addColorStop(0.5, "#38bdf8");
+      titleGrad.addColorStop(1, "#2dd4bf");
+      ctx.fillStyle = titleGrad;
+      ctx.font = "italic 800 22px 'Inter', sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText("CTA DOUBLE FLUX", width / 2, 34);
+
+      // Coordonnées du Caisson Central
+      const sleeveW = 28;
+      const sleeveH = 54;
+      const boxX = zoneLeftEnd + sleeveW - 4;
+      const boxW = zoneRightStart - zoneLeftEnd - (sleeveW - 4) * 2;
+      const boxY = 58;
+      const boxH = 252;
+      const centerX = boxX + boxW / 2;
+      const centerY = boxY + boxH / 2 + 6;
+
+      // Hauteurs des 2 veines horizontales (Haut & Bas)
+      const topStreamY = 132;
+      const botStreamY = 248;
+
+      // --- 1. CAISSON CENTRAL CTA & 4 MANCHONS RECTANGULAIRES ---
+      // Manchons gauche et droite
+      const sleeves = [
+        { x: zoneLeftEnd - 4, y: topStreamY - sleeveH / 2 },
+        { x: zoneLeftEnd - 4, y: botStreamY - sleeveH / 2 },
+        { x: zoneRightStart - sleeveW + 4, y: topStreamY - sleeveH / 2 },
+        { x: zoneRightStart - sleeveW + 4, y: botStreamY - sleeveH / 2 }
+      ];
+      sleeves.forEach((s) => {
+        const sGrad = ctx.createLinearGradient(0, s.y, 0, s.y + sleeveH);
+        sGrad.addColorStop(0, "#4b6082");
+        sGrad.addColorStop(0.5, "#233046");
+        sGrad.addColorStop(1, "#182234");
+        ctx.fillStyle = sGrad;
+        ctx.strokeStyle = "#3b4f6e";
+        ctx.lineWidth = 1.2;
+        ctx.fillRect(s.x, s.y, sleeveW, sleeveH);
+        ctx.strokeRect(s.x, s.y, sleeveW, sleeveH);
+      });
+
+      // Caisson principal dégradé bleu-ardoise avec bords arrondis et lueur cyan haute
+      const casingGrad = ctx.createLinearGradient(0, boxY, 0, boxY + boxH);
+      casingGrad.addColorStop(0, "#5c7094");
+      casingGrad.addColorStop(0.28, "#33425e");
+      casingGrad.addColorStop(0.75, "#222d42");
+      casingGrad.addColorStop(1, "#2f3d57");
+
+      ctx.save();
+      ctx.fillStyle = casingGrad;
+      ctx.beginPath();
+      ctx.roundRect(boxX, boxY, boxW, boxH, 10);
+      ctx.fill();
+
+      // Bordure subtile + lueur cyan en haut
+      ctx.strokeStyle = "#263854";
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+
+      const topGlow = ctx.createLinearGradient(boxX, boxY, boxX + boxW, boxY);
+      topGlow.addColorStop(0, "#38bdf8");
+      topGlow.addColorStop(0.5, "#7dd3fc");
+      topGlow.addColorStop(1, "#38bdf8");
+      ctx.strokeStyle = topGlow;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(boxX + 8, boxY + 0.5);
+      ctx.lineTo(boxX + boxW - 8, boxY + 0.5);
+      ctx.stroke();
+      ctx.restore();
+
+      // --- 2. HEXAGONE ÉCHANGEUR AU CENTRE DU CAISSON ---
+      const hexTopW = Math.min(114, boxW * 0.28);
+      const hexMidW = Math.min(204, boxW * 0.50);
+      const hexHalfH = 104;
+
+      const hexPts = [
+        { x: centerX - hexTopW / 2, y: centerY - hexHalfH },
+        { x: centerX + hexTopW / 2, y: centerY - hexHalfH },
+        { x: centerX + hexMidW / 2, y: centerY },
+        { x: centerX + hexTopW / 2, y: centerY + hexHalfH },
+        { x: centerX - hexTopW / 2, y: centerY + hexHalfH },
+        { x: centerX - hexMidW / 2, y: centerY }
+      ];
+
+      // Points d'ancrage des diagonales sur les faces inclinées de l'hexagone
+      const tAnchor = (centerY - topStreamY) / hexHalfH; // ~0.55
+      const pHexTopLeft = {
+        x: centerX - hexMidW / 2 + (hexMidW / 2 - hexTopW / 2) * tAnchor,
+        y: topStreamY
+      };
+      const pHexTopRight = {
+        x: centerX + hexMidW / 2 - (hexMidW / 2 - hexTopW / 2) * tAnchor,
+        y: topStreamY
+      };
+      const tAnchorBot = (botStreamY - centerY) / hexHalfH;
+      const pHexBotLeft = {
+        x: centerX - hexMidW / 2 + (hexMidW / 2 - hexTopW / 2) * tAnchorBot,
+        y: botStreamY
+      };
+      const pHexBotRight = {
+        x: centerX + hexMidW / 2 - (hexMidW / 2 - hexTopW / 2) * tAnchorBot,
+        y: botStreamY
+      };
+
+      ctx.save();
+      const hexGrad = ctx.createLinearGradient(0, centerY - hexHalfH, 0, centerY + hexHalfH);
+      hexGrad.addColorStop(0, "#151d2e");
+      hexGrad.addColorStop(0.55, "#28354f");
+      hexGrad.addColorStop(1, "#55688a");
+
+      ctx.fillStyle = hexGrad;
+      ctx.strokeStyle = "#162033";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(hexPts[0].x, hexPts[0].y);
+      for (let i = 1; i < hexPts.length; i++) ctx.lineTo(hexPts[i].x, hexPts[i].y);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Liseré clair bas de l'hexagone
+      ctx.strokeStyle = "rgba(186, 210, 245, 0.45)";
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(hexPts[4].x + 2, hexPts[4].y - 1);
+      ctx.lineTo(hexPts[3].x - 2, hexPts[3].y - 1);
+      ctx.stroke();
+
+      // Titre "Échangeur" + rendement à l'intérieur en haut de l'hexagone
+      ctx.fillStyle = "#64789c";
+      ctx.font = "600 13px 'Inter', sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText("Échangeur", centerX, centerY - hexHalfH + 26);
+
+      ctx.fillStyle = "#34d399";
+      ctx.font = "bold 10px 'JetBrains Mono', monospace";
+      ctx.fillText(`η = ${state.exchEff.toFixed(0)}%`, centerX, centerY - hexHalfH + 40);
+
+      // Ailettes horizontales internes de l'échangeur
+      ctx.strokeStyle = "rgba(100, 118, 152, 0.45)";
+      ctx.lineWidth = 1.3;
+      const plateW = hexTopW * 0.78;
+      for (let py = centerY - 46; py <= centerY + 64; py += 12) {
+        ctx.beginPath();
+        ctx.moveTo(centerX - plateW / 2, py);
+        ctx.lineTo(centerX + plateW / 2, py);
+        ctx.stroke();
+      }
+
+      // --- 3. CROISEMENT EN X EN POINTILLÉS ANIMÉS DANS L'HEXAGONE ---
+      // Diagonale 1 : Haut-Gauche (Air extérieur froid) -> Bas-Droite (Soufflage réchauffé)
+      if (state.flowSup > 50 && state.bypass < 98) {
+        ctx.save();
+        const diag1Grad = ctx.createLinearGradient(pHexTopLeft.x, pHexTopLeft.y, pHexBotRight.x, pHexBotRight.y);
+        diag1Grad.addColorStop(0, "#38bdf8");
+        diag1Grad.addColorStop(0.5, "#2dd4bf");
+        diag1Grad.addColorStop(1, "#f87171");
+        ctx.strokeStyle = diag1Grad;
+        ctx.lineWidth = 3;
+        ctx.setLineDash([7, 5]);
+        ctx.lineDashOffset = -(flowPhaseSup * 0.8);
+        ctx.beginPath();
+        ctx.moveTo(pHexTopLeft.x, pHexTopLeft.y);
+        ctx.lineTo(pHexBotRight.x, pHexBotRight.y);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // Diagonale 2 : Haut-Droite (Reprise chaude) -> Bas-Gauche (Air rejeté refroidi)
+      if (state.flowExt > 50) {
+        ctx.save();
+        const diag2Grad = ctx.createLinearGradient(pHexTopRight.x, pHexTopRight.y, pHexBotLeft.x, pHexBotLeft.y);
+        diag2Grad.addColorStop(0, "#fb923c");
+        diag2Grad.addColorStop(0.5, "#a3e635");
+        diag2Grad.addColorStop(1, "#38bdf8");
+        ctx.strokeStyle = diag2Grad;
+        ctx.lineWidth = 3;
+        ctx.setLineDash([7, 5]);
+        ctx.lineDashOffset = -(flowPhaseExt * 0.8);
+        ctx.beginPath();
+        ctx.moveTo(pHexTopRight.x, pHexTopRight.y);
+        ctx.lineTo(pHexBotLeft.x, pHexBotLeft.y);
+        ctx.stroke();
+        ctx.restore();
+      }
+      ctx.restore();
+
+      // --- 4. CONDUIT BY-PASS AU-DESSUS DE L'HEXAGONE ---
+      const bpY = boxY + 18;
+      ctx.save();
+      ctx.strokeStyle = state.bypass > 5 ? "rgba(52, 211, 153, 0.55)" : "rgba(100, 116, 139, 0.35)";
+      ctx.lineWidth = 2;
+      ctx.setLineDash([5, 4]);
+      if (state.bypass > 5 && state.flowSup > 50) {
+        ctx.lineDashOffset = -(flowPhaseSup * 0.9);
+      }
+      ctx.beginPath();
+      ctx.moveTo(pHexTopLeft.x - 12, topStreamY);
+      ctx.lineTo(pHexTopLeft.x - 12, bpY);
+      ctx.lineTo(pHexBotRight.x + 12, bpY);
+      ctx.lineTo(pHexBotRight.x + 12, botStreamY);
+      ctx.stroke();
+      ctx.restore();
+
+      // Badge By-Pass
+      ctx.fillStyle = "rgba(11, 15, 23, 0.88)";
+      ctx.strokeStyle = state.bypass > 5 ? "#10b981" : "#334155";
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.roundRect(centerX - 46, bpY - 9, 92, 18, 4);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = state.bypass > 5 ? "#34d399" : "#94a3b8";
+      ctx.font = "bold 9.5px 'JetBrains Mono', monospace";
+      ctx.textAlign = "center";
+      ctx.fillText(`By-Pass: ${Math.round(state.bypass)}%`, centerX, bpY + 3);
+
+      // --- 5. FLUX HORIZONTAUX EN SEGMENTS RECTANGULAIRES ANIMÉS ---
+      const extLeftX = 24;
+      const locRightX = width - 24;
+
+      // A. Haut-Gauche : Air extérieur -> Échangeur (coule vers la DROITE)
+      if (state.flowSup > 50) {
+        drawAnimatedDashStream(ctx, extLeftX, zoneLeftEnd - 6, topStreamY, 1, flowPhaseSup, ["#0284c7", "#0ea5e9", "#38bdf8"]);
+        drawAnimatedDashStream(ctx, boxX + 6, pHexTopLeft.x - 4, topStreamY, 1, flowPhaseSup, ["#38bdf8", "#2dd4bf"]);
+      }
+      drawDirectionArrow(ctx, zoneLeftEnd - 22, topStreamY + 24, 1, "#38bdf8");
+
+      // B. Bas-Droite : Échangeur -> Soufflage (coule vers la DROITE)
+      if (state.flowSup > 50) {
+        const supColors = state.v3vCool > 15 ? ["#38bdf8", "#0ea5e9", "#0284c7"] : ["#ef4444", "#fb7185", "#fb923c"];
+        drawAnimatedDashStream(ctx, pHexBotRight.x + 4, boxX + boxW - 6, botStreamY, 1, flowPhaseSup, supColors);
+        drawAnimatedDashStream(ctx, zoneRightStart + 6, locRightX, botStreamY, 1, flowPhaseSup, supColors);
+      }
+      drawDirectionArrow(ctx, zoneRightStart + 22, botStreamY + 24, 1, state.v3vCool > 15 ? "#38bdf8" : "#f97316");
+
+      // C. Haut-Droite : Reprise -> Échangeur (coule vers la GAUCHE)
+      if (state.flowExt > 50) {
+        drawAnimatedDashStream(ctx, zoneRightStart + 6, locRightX, topStreamY, -1, flowPhaseExt, ["#d97706", "#b45309", "#a16207"]);
+        drawAnimatedDashStream(ctx, pHexTopRight.x + 4, boxX + boxW - 6, topStreamY, -1, flowPhaseExt, ["#f97316", "#ea580c"]);
+      }
+      drawDirectionArrow(ctx, zoneRightStart + 22, topStreamY + 24, -1, "#f97316");
+
+      // D. Bas-Gauche : Échangeur -> Air rejeté (coule vers la GAUCHE)
+      if (state.flowExt > 50) {
+        drawAnimatedDashStream(ctx, boxX + 6, pHexBotLeft.x - 4, botStreamY, -1, flowPhaseExt, ["#38bdf8", "#2dd4bf"]);
+        drawAnimatedDashStream(ctx, extLeftX, zoneLeftEnd - 6, botStreamY, -1, flowPhaseExt, ["#1d4ed8", "#0284c7", "#38bdf8"]);
+      }
+      drawDirectionArrow(ctx, zoneLeftEnd - 22, botStreamY + 24, -1, "#38bdf8");
+
+      // --- 6. LIBELLÉS PRINCIPAUX DES 4 GAINES (EXTÉRIEUR & LOCAUX) ---
+      ctx.fillStyle = "#f1f5f9";
+      ctx.font = "600 14px 'Inter', sans-serif";
+      ctx.textAlign = "left";
+      ctx.fillText("Air extérieur", 24, topStreamY - 16);
+      ctx.fillText("Air rejeté", 24, botStreamY + 30);
+
+      ctx.textAlign = "right";
+      ctx.fillText("Reprise", width - 24, topStreamY - 16);
+      ctx.fillText("Soufflage", width - 24, botStreamY + 30);
+
+      // --- 7. BADGES TEMPÉRATURE GTB AUX 4 BOUCHES ---
+      drawTempBadge(ctx, 24, topStreamY + 14, `Ext: ${state.tExt.toFixed(1)}°C`, getBadgeColorForTemp(state.tExt));
+      drawTempBadge(ctx, 24, botStreamY - 36, `Rej: ${state.tRejet.toFixed(1)}°C`, getBadgeColorForTemp(state.tRejet));
+
+      drawTempBadge(ctx, width - 118, topStreamY + 14, `Rep: ${state.tRet.toFixed(1)}°C`, getBadgeColorForTemp(state.tRet));
+      drawTempBadge(ctx, width - 122, botStreamY - 36, `Souf: ${state.tSup.toFixed(1)}°C`, getBadgeColorForTemp(state.tSup));
+
+      // --- 8. ORGANES GTB COMPACTS À L'INTÉRIEUR DU CAISSON ---
+      const leftInnerX = (boxX + pHexTopLeft.x) / 2;
+      const rightInnerX = (pHexTopRight.x + boxX + boxW) / 2;
+
+      // Filtre F7 (Soufflage haut-gauche) & Filtre G4 (Extraction haut-droite)
+      drawCompactFilter(ctx, leftInnerX - 18, topStreamY, "Filtre F7", state.filterFouling);
+      drawCompactFilter(ctx, rightInnerX + 18, topStreamY, "Filtre G4", state.filterFouling);
+
+      // Ventilateur Extraction (bas-gauche) & Ventilateur Soufflage (bas-droite)
+      drawCompactFan(ctx, leftInnerX, botStreamY, fanAngleExt, state.fanExt, "Vt. Extraction");
+      drawCompactFan(ctx, rightInnerX + 24, botStreamY, fanAngleSup, state.fanSup, "Vt. Soufflage");
+
+      // Batteries Chaude & Froide sur la veine Soufflage (bas-droite entre échangeur et ventilateur)
+      const coilBaseX = pHexBotRight.x + (rightInnerX - pHexBotRight.x) * 0.58;
+      drawCompactCoil(ctx, coilBaseX - 16, botStreamY, "Batt. Chaude", state.v3vHeat, "#f97316");
+      drawCompactCoil(ctx, coilBaseX + 14, botStreamY, "Batt. Froide", state.v3vCool, "#38bdf8");
+
+      ctx.restore();
+    }
+
+    function drawTempBadge(ctx, x, y, text, borderColor) {
+      ctx.save();
+      ctx.font = "bold 10.5px 'JetBrains Mono', monospace";
+      const w = ctx.measureText(text).width + 12;
+      const h = 20;
+      ctx.fillStyle = "rgba(11, 15, 23, 0.92)";
+      ctx.strokeStyle = borderColor;
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.roundRect(x, y, w, h, 4);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = "#f8fafc";
+      ctx.textAlign = "left";
+      ctx.textBaseline = "middle";
+      ctx.fillText(text, x + 6, y + h / 2 + 0.5);
+      ctx.restore();
+    }
+
+    function drawCompactFilter(ctx, x, y, label, fouled) {
+      ctx.save();
+      const color = fouled ? "#f59e0b" : "#94a3b8";
+      ctx.fillStyle = "rgba(11, 15, 23, 0.85)";
+      ctx.strokeStyle = color;
+      ctx.lineWidth = fouled ? 1.8 : 1.2;
+      ctx.beginPath();
+      ctx.roundRect(x - 10, y - 16, 20, 32, 3);
+      ctx.fill();
+      ctx.stroke();
+
+      // Zigzag média filtrant
+      ctx.beginPath();
+      for (let fy = -11; fy <= 11; fy += 5.5) {
+        ctx.moveTo(x - 6, y + fy);
+        ctx.lineTo(x + 6, y + fy + 2.5);
+      }
+      ctx.stroke();
+
+      ctx.fillStyle = fouled ? "#fbbf24" : "#cbd5e1";
+      ctx.font = "bold 8.5px 'Inter', sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText(label, x, y - 22);
+      ctx.restore();
+    }
+
+    function drawCompactFan(ctx, x, y, angle, pct, label) {
+      ctx.save();
+      const active = pct > 0;
+      const color = active ? "#38bdf8" : "#64748b";
+
+      ctx.fillStyle = "rgba(11, 15, 23, 0.9)";
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(x, y, 16, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(angle);
+      ctx.fillStyle = color;
+      for (let i = 0; i < 4; i++) {
+        ctx.rotate(Math.PI / 2);
+        ctx.beginPath();
+        ctx.ellipse(0, -6.5, 3, 6, 0.25, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+
+      ctx.fillStyle = "#cbd5e1";
+      ctx.font = "bold 8.5px 'Inter', sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText(label, x, y - 22);
+
+      ctx.fillStyle = active ? "#7dd3fc" : "#64748b";
+      ctx.font = "bold 9px 'JetBrains Mono', monospace";
+      ctx.fillText(`${Math.round(pct)}%`, x, y + 27);
+      ctx.restore();
+    }
+
+    function drawCompactCoil(ctx, x, y, label, pct, color) {
+      ctx.save();
+      const active = pct > 2;
+      ctx.fillStyle = active ? `${color}35` : "rgba(11, 15, 23, 0.85)";
+      ctx.strokeStyle = active ? color : "#475569";
+      ctx.lineWidth = active ? 1.8 : 1.1;
+      ctx.beginPath();
+      ctx.roundRect(x - 12, y - 16, 24, 32, 4);
+      ctx.fill();
+      ctx.stroke();
+
+      // Serpentin
+      ctx.strokeStyle = active ? color : "#64748b";
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      for (let sy = -8; sy <= 8; sy += 8) {
+        ctx.moveTo(x - 7, y + sy);
+        ctx.bezierCurveTo(x - 2, y + sy - 3, x + 2, y + sy + 3, x + 7, y + sy);
+      }
+      ctx.stroke();
+
+      // Étiquette compacte au-dessus (alternée haut/bas pour zéro chevauchement)
+      const isHeat = label.includes("Chaude");
+      ctx.fillStyle = active ? color : "#94a3b8";
+      ctx.font = "bold 8px 'Inter', sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText(isHeat ? "Batt. Chaude" : "Batt. Froide", x, isHeat ? y - 22 : y + 27);
+      ctx.restore();
+    }
+
+    // --- 7. GRAPHIQUE DES TEMPÉRATURES EN TEMPS RÉEL (CANVAS) ---
+    function toggleSeries(key) {
+      state.visibleSeries[key] = !state.visibleSeries[key];
+      const btn = document.getElementById(`leg-${key}`);
+      if (btn) {
+        btn.style.opacity = state.visibleSeries[key] ? "1" : "0.4";
+      }
+      drawTemperatureChart();
+    }
+
+    function pushHistoryPoint() {
+      const now = new Date();
+      const label = now.toTimeString().split(" ")[0].slice(3);
+      state.history.push({
+        label,
+        tSouf: Number(state.tSup.toFixed(2)),
+        tExt: Number(state.tExt.toFixed(2)),
+        tRet: Number(state.tRet.toFixed(2)),
+        tRejet: Number(state.tRejet.toFixed(2))
+      });
+      if (state.history.length > 30) {
+        state.history.shift();
+      }
+    }
+
+    function drawTemperatureChart() {
+      const canvas = dom.chartCanvas;
+      const wrapper = canvas.parentElement;
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const width = Math.max(300, Math.floor(wrapper.clientWidth - 16));
+      const height = 214; // Hauteur fixe verrouillée (230px conteneur - 16px padding)
+
+      if (canvas.width !== Math.round(width * dpr) || canvas.height !== Math.round(height * dpr)) {
+        canvas.width = Math.round(width * dpr);
+        canvas.height = Math.round(height * dpr);
+        canvas.style.width = `${width}px`;
+        canvas.style.height = `${height}px`;
+      }
+
+      const ctx = canvas.getContext("2d");
+      ctx.save();
+      ctx.scale(dpr, dpr);
+      ctx.clearRect(0, 0, width, height);
+
+      const padLeft = 44;
+      const padRight = 18;
+      const padTop = 14;
+      const padBottom = 26;
+      const plotW = width - padLeft - padRight;
+      const plotH = height - padTop - padBottom;
+
+      let allVals = [];
+      state.history.forEach((pt) => {
+        if (state.visibleSeries.tSouf) allVals.push(pt.tSouf);
+        if (state.visibleSeries.tExt) allVals.push(pt.tExt);
+        if (state.visibleSeries.tRet) allVals.push(pt.tRet);
+        if (state.visibleSeries.tRejet) allVals.push(pt.tRejet);
+      });
+      if (allVals.length === 0) allVals = [10, 25];
+
+      const minVal = Math.floor(Math.min(...allVals) - 2);
+      const maxVal = Math.ceil(Math.max(...allVals) + 2);
+      const range = Math.max(4, maxVal - minVal);
+
+      // Grille horizontale
+      ctx.strokeStyle = "#1e293b";
+      ctx.lineWidth = 1;
+      ctx.fillStyle = "#94a3b8";
+      ctx.font = "11px 'JetBrains Mono', monospace";
+      ctx.textAlign = "right";
+      ctx.textBaseline = "middle";
+
+      const gridSteps = 5;
+      for (let i = 0; i <= gridSteps; i++) {
+        const val = minVal + (range / gridSteps) * i;
+        const y = padTop + plotH - (i / gridSteps) * plotH;
+        ctx.beginPath();
+        ctx.moveTo(padLeft, y);
+        ctx.lineTo(padLeft + plotW, y);
+        ctx.stroke();
+        ctx.fillText(`${val.toFixed(0)}°`, padLeft - 8, y);
+      }
+
+      // Grille verticale & labels temps
+      ctx.textAlign = "center";
+      ctx.textBaseline = "top";
+      const count = state.history.length;
+      if (count > 1) {
+        const stepX = plotW / (count - 1);
+        state.history.forEach((pt, idx) => {
+          const x = padLeft + idx * stepX;
+          if (idx % 4 === 0 || idx === count - 1) {
+            ctx.strokeStyle = "rgba(30, 41, 59, 0.6)";
+            ctx.beginPath();
+            ctx.moveTo(x, padTop);
+            ctx.lineTo(x, padTop + plotH);
+            ctx.stroke();
+            ctx.fillText(pt.label, x, padTop + plotH + 7);
+          }
+        });
+      }
+
+      // Courbes
+      const seriesConfig = [
+        { key: "tSouf", color: "#f43f5e" },
+        { key: "tExt", color: "#38bdf8" },
+        { key: "tRet", color: "#f59e0b" },
+        { key: "tRejet", color: "#2dd4bf" }
+      ];
+
+      seriesConfig.forEach(({ key, color }) => {
+        if (!state.visibleSeries[key] || count < 2) return;
+        const stepX = plotW / (count - 1);
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        state.history.forEach((pt, idx) => {
+          const x = padLeft + idx * stepX;
+          const y = padTop + plotH - ((pt[key] - minVal) / range) * plotH;
+          if (idx === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        });
+        ctx.stroke();
+
+        ctx.fillStyle = color;
+        state.history.forEach((pt, idx) => {
+          const x = padLeft + idx * stepX;
+          const y = padTop + plotH - ((pt[key] - minVal) / range) * plotH;
+          ctx.beginPath();
+          ctx.arc(x, y, 2.5, 0, Math.PI * 2);
+          ctx.fill();
+        });
+      });
+
+      ctx.restore();
+    }
+
+    // --- 8. GÉNÉRATION DU RAPPORT PDF TÉLÉCHARGEABLE ---
+    function generatePDFReport() {
+      addLog("Génération du rapport PDF d'exploitation GTB...", "info");
+
+      if (!window.jspdf || !window.jspdf.jsPDF) {
+        addLog("Module jsPDF indisponible hors-ligne, ouverture de l'impression navigateur.", "warn");
+        window.print();
+        return;
+      }
+
+      try {
+        const { jsPDF } = window.jspdf;
+        const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
+        const activeCase = PRACTICAL_CASES.find((c) => c.id === state.activeCaseId) || PRACTICAL_CASES[0];
+        const nowStr = new Date().toLocaleString("fr-FR");
+
+        // En-tête sombre
+        doc.setFillColor(11, 15, 23);
+        doc.rect(0, 0, 210, 30, "F");
+        doc.setTextColor(56, 189, 248);
+        doc.setFont("helvetica", "bold");
+        doc.setFontSize(16);
+        doc.text("RAPPORT D'EXPLOITATION GTB — CTA DOUBLE FLUX", 14, 14);
+
+        doc.setTextColor(200, 210, 220);
+        doc.setFont("helvetica", "normal");
+        doc.setFontSize(9.5);
+        doc.text(`Date & Heure du relevé : ${nowStr}   |   Mode : ${state.autoMode ? "Automatique (PID)" : "Manuel"}`, 14, 22);
+
+        // Bandeau Alarme / État
+        let y = 37;
+        if (state.alarmLevel === "critical") doc.setFillColor(239, 68, 68);
+        else if (state.alarmLevel === "warning") doc.setFillColor(249, 115, 22);
+        else doc.setFillColor(34, 197, 94);
+
+        doc.rect(14, y, 182, 10, "F");
+        doc.setTextColor(255, 255, 255);
+        doc.setFont("helvetica", "bold");
+        doc.setFontSize(9.2);
+        doc.text(`ÉTAT SYSTÈME [${state.alarmCode}] : ${state.alarmMessage}`, 17, y + 6.5);
+
+        // Section 1 : Cas pratique actif & notes pédagogiques
+        y += 16;
+        doc.setTextColor(15, 23, 42);
+        doc.setFont("helvetica", "bold");
+        doc.setFontSize(12);
+        doc.text("1. Scénario / Cas Pratique Actif", 14, y);
+
+        y += 4;
+        doc.setFillColor(241, 245, 249);
+        doc.rect(14, y, 182, 30, "F");
+        doc.setFontSize(10);
+        doc.text(activeCase.title, 17, y + 6);
+        doc.setFont("helvetica", "normal");
+        doc.setFontSize(8.5);
+        const objLine = doc.splitTextToSize(`Objectif : ${activeCase.objective}`, 176)[0];
+        const obsLine = doc.splitTextToSize(`Observations : ${activeCase.observe}`, 176)[0];
+        const diagLine = doc.splitTextToSize(`Diagnostic : ${activeCase.diagnosis}`, 176)[0];
+        doc.text(objLine, 17, y + 12.5);
+        doc.text(obsLine, 17, y + 18.5);
+        doc.text(diagLine, 17, y + 24.5);
+
+        // Section 2 : Relevé complet des paramètres et actionneurs
+        y += 37;
+        doc.setFont("helvetica", "bold");
+        doc.setFontSize(12);
+        doc.text("2. Relevé des Mesures & Positions Actionneurs", 14, y);
+
+        y += 6;
+        const rows = [
+          ["Température Extérieure", `${state.tExt.toFixed(1)} °C`, "Ventilateur Soufflage", `${Math.round(state.fanSup)} % (${state.flowSup} m³/h)`],
+          ["Température Après Échangeur", `${state.tAfterExch.toFixed(1)} °C`, "Ventilateur Extraction", `${Math.round(state.fanExt)} % (${state.flowExt} m³/h)`],
+          ["Température Soufflage", `${state.tSup.toFixed(1)} °C`, "Volet By-Pass Échangeur", `${Math.round(state.bypass)} %`],
+          ["Température Reprise Locaux", `${state.tRet.toFixed(1)} °C`, "Vanne 3 Voies Chauffage", `${Math.round(state.v3vHeat)} %`],
+          ["Température Air Rejeté", `${state.tRejet.toFixed(1)} °C`, "Vanne 3 Voies Froid", `${Math.round(state.v3vCool)} %`],
+          ["Rendement Échangeur Réel", `${state.exchEff.toFixed(1)} %`, "Pression Soufflage", `${state.pressureSup} Pa`],
+          ["Énergie Récupérée Échangeur", `${state.kwRecovered.toFixed(2)} kW`, "Perte de charge Filtres", `${state.filterDp} Pa`],
+          ["Puissance Batteries Appoint", `${state.kwCoils.toFixed(2)} kW`, "CO₂ / Humidité Absolue", `${state.co2} ppm / ${state.absHumidity.toFixed(1)} g/kg`]
+        ];
+
+        doc.setFontSize(8.6);
+        rows.forEach((r, idx) => {
+          const rowY = y + idx * 7.2;
+          if (idx % 2 === 0) {
+            doc.setFillColor(248, 250, 252);
+            doc.rect(14, rowY - 4.5, 182, 7.2, "F");
+          }
+          doc.setFont("helvetica", "bold");
+          doc.setTextColor(51, 65, 85);
+          doc.text(r[0], 16, rowY);
+          doc.setFont("helvetica", "normal");
+          doc.setTextColor(15, 23, 42);
+          doc.text(r[1], 68, rowY);
+
+          doc.setFont("helvetica", "bold");
+          doc.setTextColor(51, 65, 85);
+          doc.text(r[2], 108, rowY);
+          doc.setFont("helvetica", "normal");
+          doc.setTextColor(15, 23, 42);
+          doc.text(r[3], 158, rowY);
+        });
+
+        // Section 3 : Capture du Synoptique Double Flux
+        y += rows.length * 7.2 + 7;
+        doc.setFont("helvetica", "bold");
+        doc.setFontSize(12);
+        doc.text("3. Synoptique Instantané de la CTA Double Flux", 14, y);
+
+        y += 4;
+        const synopticImg = dom.synopticCanvas.toDataURL("image/png");
+        doc.addImage(synopticImg, "PNG", 14, y, 182, 82);
+
+        // Section 4 : Journal de Bord
+        y += 89;
+        doc.setFont("helvetica", "bold");
+        doc.setFontSize(11);
+        doc.text("4. Journal de Bord (Derniers événements)", 14, y);
+        y += 5;
+        doc.setFont("courier", "normal");
+        doc.setFontSize(8);
+        doc.setTextColor(30, 41, 59);
+
+        const logEntries = Array.from(dom.eventLog.children).slice(0, 6);
+        logEntries.forEach((el, idx) => {
+          const line = doc.splitTextToSize(el.textContent, 180)[0];
+          doc.text(line, 14, y + idx * 4.4);
+        });
+
+        doc.save("Rapport_CTA_Double_Flux.pdf");
+        addLog("Rapport PDF téléchargé : Rapport_CTA_Double_Flux.pdf", "success");
+      } catch (err) {
+        console.error(err);
+        addLog("Erreur lors de la création PDF, bascule vers impression.", "warn");
+        window.print();
+      }
+    }
+
+    // --- 9. BOUCLE PRINCIPALE ---
+    window.onload = function () {
+      bindControls();
+      renderCasesButtons();
+      addLog("Simulateur GTB CTA Double Flux initialisé — Mode Formation activé.", "success");
+      loadPracticalCase(1);
+
+      for (let i = 0; i < 15; i++) {
+        pushHistoryPoint();
+      }
+
+      function animateSynoptic() {
+        drawSynoptic();
+        requestAnimationFrame(animateSynoptic);
+      }
+      requestAnimationFrame(animateSynoptic);
+
+      setInterval(() => {
+        computePhysics();
+        pushHistoryPoint();
+        drawTemperatureChart();
+      }, 1200);
+
+      // Observation uniquement de la largeur des conteneurs (anti-boucle verticale Google Sites)
+      let lastChartWidth = 0;
+      let lastSynopticWidth = 0;
+      if (typeof ResizeObserver !== "undefined") {
+        const ro = new ResizeObserver((entries) => {
+          for (const entry of entries) {
+            const newW = Math.floor(entry.contentRect.width);
+            if (entry.target === dom.chartCanvas.parentElement && newW !== lastChartWidth && newW > 0) {
+              lastChartWidth = newW;
+              drawTemperatureChart();
+            } else if (entry.target === dom.synopticCanvas.parentElement && newW !== lastSynopticWidth && newW > 0) {
+              lastSynopticWidth = newW;
+              drawSynoptic();
+            }
+          }
+        });
+        ro.observe(dom.chartCanvas.parentElement);
+        ro.observe(dom.synopticCanvas.parentElement);
+      }
+
+      window.addEventListener("resize", () => {
+        drawSynoptic();
+        drawTemperatureChart();
+      });
+    };
+  </script>
+</body>
+</html>
