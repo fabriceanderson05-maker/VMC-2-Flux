@@ -313,6 +313,11 @@
             <h4 id="case-title" class="text-xs font-bold text-white uppercase tracking-wide">1. Confort mi-saison</h4>
             <span id="case-tag" class="text-[10px] font-mono-tech px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300">NOMINAL</span>
           </div>
+          <!-- Badge dynamique de résolution pédagogique -->
+          <div id="case-resolved-badge" class="hidden text-[10.5px] font-mono-tech font-bold px-2 py-1 rounded bg-emerald-500/20 border border-emerald-500/50 text-emerald-300 flex items-center gap-1.5">
+            <span>✔</span>
+            <span id="case-resolved-text">Cas résolu : dilution CO₂ efficace</span>
+          </div>
           <div class="text-[11px] text-slate-300 leading-relaxed">
             <strong class="text-sky-400">Objectif :</strong> <span id="case-objective">Maintenir 21°C en soufflage avec récupération d'énergie modulée.</span>
           </div>
@@ -529,15 +534,15 @@
         title: "6. Pic d'occupation / CO₂ élevé (1450 ppm)",
         tag: "QAI / CO₂",
         tagColor: "cyan",
-        autoMode: true,
+        autoMode: false,
         params: {
-          fanSup: 100, fanExt: 100, bypass: 10, v3vHeat: 15, v3vCool: 0, dampers: 100,
+          fanSup: 35, fanExt: 35, bypass: 10, v3vHeat: 15, v3vCool: 0, dampers: 100,
           tExt: 13.0, rhExt: 60, tRet: 23.0, co2: 1450, tSetpoint: 21.0,
           filterFouling: false, frostFault: false, fireAlarm: false
         },
-        objective: "Garantir la Qualité d'Air Intérieur (QAI) lors d'une forte occupation dépassant le seuil de 1000 ppm.",
-        observe: "Ventilateurs soufflage et extraction forcés à 100% (3000 m³/h), pression réseau élevée (~215 Pa).",
-        diagnosis: "Alerte QAI active : la régulation débits variables (VAV) augmente le renouvellement d'air neuf."
+        objective: "Rétablir la Qualité d'Air Intérieur (QAI < 1000 ppm) lors d'un pic d'occupation en augmentant le débit d'air neuf.",
+        observe: "Ventilateurs bridés à 35 % en manuel : l'apport d'occupation (+26 ppm/s) maintient le CO₂ au-dessus de 1350 ppm.",
+        diagnosis: "Augmenter soufflage et extraction vers 90-100 % : la dilution fait chuter le CO₂ sous 1000 ppm (~800 ppm) et acquitte l'alarme."
       },
       {
         id: 7,
@@ -624,6 +629,8 @@
       filterFouling: false,
       frostFault: false,
       fireAlarm: false,
+      co2WasHigh: false,
+      case6Resolved: false,
       // Grandeurs calculées en temps réel
       tAfterExch: 19.9,
       tSup: 21.0,
@@ -670,6 +677,8 @@
       activeCaseBadge: document.getElementById("active-case-badge"),
       caseTitle: document.getElementById("case-title"),
       caseTag: document.getElementById("case-tag"),
+      caseResolvedBadge: document.getElementById("case-resolved-badge"),
+      caseResolvedText: document.getElementById("case-resolved-text"),
       caseObjective: document.getElementById("case-objective"),
       caseObserve: document.getElementById("case-observe"),
       caseDiagnosis: document.getElementById("case-diagnosis"),
@@ -747,6 +756,8 @@
       state.activeCaseId = c.id;
       state.autoMode = c.autoMode;
       Object.assign(state, c.params);
+      state.co2WasHigh = state.co2 > 1000;
+      state.case6Resolved = false;
 
       syncInputsFromState();
       renderCasesButtons();
@@ -757,6 +768,9 @@
       dom.caseObjective.textContent = c.objective;
       dom.caseObserve.textContent = c.observe;
       dom.caseDiagnosis.textContent = c.diagnosis;
+      if (dom.caseResolvedBadge) {
+        dom.caseResolvedBadge.classList.add("hidden");
+      }
 
       const tagStyles = {
         emerald: "bg-emerald-500/20 text-emerald-300",
@@ -805,7 +819,7 @@
     }
 
     // --- 4. MOTEUR PHYSIQUE & RÉGULATION PID DOUBLE FLUX ---
-    function computePhysics() {
+    function computePhysics(dtSeconds = 0) {
       // 1. Régulation automatique PID vers la consigne confort (21°C)
       if (state.autoMode && !state.fireAlarm && !state.frostFault) {
         if (state.co2 > 1000) {
@@ -859,6 +873,20 @@
       state.flowSup = Math.round(3000 * (state.fanSup / 100) * damperFactor * foulingFactor);
       state.flowExt = Math.round(3000 * (state.fanExt / 100) * damperFactor * foulingFactor);
 
+      // 2b. Modèle dynamique temps réel du CO2 (bilan apport d'occupation vs dilution par air neuf)
+      if (dtSeconds > 0 && !state.fireAlarm) {
+        const co2Outdoor = 420;
+        const isHighOccupancy = state.activeCaseId === 6;
+        // Apport interne d'occupation (+26 ppm/s en salle pleine cas 6, +12 ppm/s en occupation standard)
+        const generationRate = isHighOccupancy ? 26.0 : 12.0;
+        // Débit effectif d'air neuf renouvelé (0 à 100 %)
+        const effectiveVentRatio = ((state.fanSup + state.fanExt) / 200) * damperFactor * foulingFactor;
+        // Dilution proportionnelle au débit d'air neuf (à 100% en cas 6 : cible ~805 ppm, à 35% : cible ~1430 ppm)
+        const dilutionRate = isHighOccupancy ? 0.068 * effectiveVentRatio : 0.045 * effectiveVentRatio;
+        const dCo2 = (generationRate - dilutionRate * (state.co2 - co2Outdoor)) * dtSeconds;
+        state.co2 = Math.max(co2Outdoor, Math.min(2500, Math.round(state.co2 + dCo2)));
+      }
+
       // Perte de charge filtre & pression réseau
       state.filterDp = Math.round((state.filterFouling ? 275 : 85) * Math.max(0.2, state.fanSup / 100));
       const flowRatio = state.flowExt > 0 ? state.flowSup / state.flowExt : 2.0;
@@ -907,10 +935,27 @@
       dom.kpiFilterDp.textContent = `${state.filterDp} Pa`;
       dom.kpiCo2.textContent = `${state.co2} ppm`;
       dom.kpiAbsHumidity.textContent = `${state.absHumidity.toFixed(1)} g/kg`;
+
+      // Mise à jour badge résolution pédagogique (Cas 6 : CO2 < 1000 ppm)
+      if (state.activeCaseId === 6 && dom.caseResolvedBadge) {
+        if (state.co2 < 1000) {
+          if (!state.case6Resolved) {
+            state.case6Resolved = true;
+            addLog(`Cas pratique #6 résolu : CO₂ dilué à ${state.co2} ppm (< 1000 ppm).`, "success");
+          }
+          dom.caseResolvedText.textContent = `Cas résolu : dilution CO₂ efficace (${state.co2} ppm)`;
+          dom.caseResolvedBadge.classList.remove("hidden");
+        } else {
+          state.case6Resolved = false;
+          dom.caseResolvedBadge.classList.add("hidden");
+        }
+      }
     }
 
     function evaluateAlarms() {
       const prevCode = state.alarmCode;
+      const wasHighCo2 = state.co2WasHigh;
+      state.co2WasHigh = state.co2 > 1000;
 
       if (state.fireAlarm) {
         state.alarmLevel = "critical";
@@ -935,16 +980,19 @@
       } else if (state.co2 > 1000) {
         state.alarmLevel = "warning";
         state.alarmCode = "WARN-CO2-QAI";
-        state.alarmMessage = `ALERTE QUALITÉ D'AIR : CO₂ élevé (${state.co2} ppm > 1000 ppm) — Surventilation active`;
+        state.alarmMessage = `QUALITÉ D'AIR : PIC CO₂ (${state.co2} ppm > 1000 ppm) — Augmenter la ventilation`;
       } else {
         state.alarmLevel = "ok";
         state.alarmCode = "SYS-OK";
-        state.alarmMessage = "Aucune alarme — Fonctionnement nominal double flux";
+        state.alarmMessage = wasHighCo2
+          ? "Aucune alarme — Qualité d'air rétablie (CO₂ < 1000 ppm)"
+          : "Aucune alarme — Fonctionnement nominal double flux";
       }
 
       if (prevCode !== state.alarmCode) {
         if (state.alarmLevel === "critical") addLog(state.alarmMessage, "alarm");
         else if (state.alarmLevel === "warning") addLog(state.alarmMessage, "warn");
+        else if (prevCode === "WARN-CO2-QAI") addLog("Qualité d'air rétablie : concentration CO₂ repassée sous 1000 ppm.", "success");
         else addLog("Retour à la normale : toutes les alarmes sont acquittées.", "success");
       }
 
@@ -1041,10 +1089,10 @@
 
     function getBadgeColorForTemp(temp) {
       if (state.fireAlarm) return "#ef4444";
-      if (temp <= 8) return "#38bdf8";
-      if (temp <= 18) return "#2dd4bf";
-      if (temp <= 23.5) return "#fb7185";
-      return "#f97316";
+      if (temp <= 12) return "#38bdf8";
+      if (temp <= 21.5) return "#2dd4bf";
+      if (temp <= 27) return "#fb923c";
+      return "#ef4444";
     }
 
     // Dessine une série de segments rectangulaires animés entre xStart et xEnd
@@ -1308,13 +1356,25 @@
       }
 
       // --- 3. CROISEMENT EN X EN POINTILLÉS ANIMÉS DANS L'HEXAGONE ---
-      // Diagonale 1 : Haut-Gauche (Air extérieur froid) -> Bas-Droite (Soufflage réchauffé)
+      // Détection automatique du mode Été / Canicule (air extérieur plus chaud que la reprise ou batterie froide active)
+      const isSummerCooling = state.tExt > state.tRet + 0.5 || state.v3vCool > 15;
+      const isFreeCoolingBypass = state.bypass >= 85 && state.tExt < state.tRet;
+
+      // Diagonale 1 : Haut-Gauche (Air extérieur) -> Bas-Droite (Soufflage)
       if (state.flowSup > 50 && state.bypass < 98) {
         ctx.save();
         const diag1Grad = ctx.createLinearGradient(pHexTopLeft.x, pHexTopLeft.y, pHexBotRight.x, pHexBotRight.y);
-        diag1Grad.addColorStop(0, "#38bdf8");
-        diag1Grad.addColorStop(0.5, "#2dd4bf");
-        diag1Grad.addColorStop(1, "#f87171");
+        if (isSummerCooling) {
+          // Été / Canicule : air chaud extérieur (orange) refroidi vers le bleu roi / cyan
+          diag1Grad.addColorStop(0, "#fb923c");
+          diag1Grad.addColorStop(0.5, "#60a5fa");
+          diag1Grad.addColorStop(1, "#1d4ed8");
+        } else {
+          // Hiver / Mi-saison : air froid extérieur (cyan) réchauffé vers le rouge
+          diag1Grad.addColorStop(0, "#67e8f9");
+          diag1Grad.addColorStop(0.5, "#2dd4bf");
+          diag1Grad.addColorStop(1, "#ef4444");
+        }
         ctx.strokeStyle = diag1Grad;
         ctx.lineWidth = 3;
         ctx.setLineDash([7, 5]);
@@ -1326,13 +1386,21 @@
         ctx.restore();
       }
 
-      // Diagonale 2 : Haut-Droite (Reprise chaude) -> Bas-Gauche (Air rejeté refroidi)
-      if (state.flowExt > 50) {
+      // Diagonale 2 : Haut-Droite (Reprise locaux) -> Bas-Gauche (Air rejeté)
+      if (state.flowExt > 50 && state.bypass < 98) {
         ctx.save();
         const diag2Grad = ctx.createLinearGradient(pHexTopRight.x, pHexTopRight.y, pHexBotLeft.x, pHexBotLeft.y);
-        diag2Grad.addColorStop(0, "#fb923c");
-        diag2Grad.addColorStop(0.5, "#a3e635");
-        diag2Grad.addColorStop(1, "#38bdf8");
+        if (isSummerCooling) {
+          // Été / Canicule : air frais repris (bleu roi) réchauffé vers l'orange
+          diag2Grad.addColorStop(0, "#1d4ed8");
+          diag2Grad.addColorStop(0.5, "#38bdf8");
+          diag2Grad.addColorStop(1, "#fb923c");
+        } else {
+          // Hiver / Mi-saison : air chaud repris (rouge/orange) refroidi vers le cyan
+          diag2Grad.addColorStop(0, "#ef4444");
+          diag2Grad.addColorStop(0.5, "#a3e635");
+          diag2Grad.addColorStop(1, "#67e8f9");
+        }
         ctx.strokeStyle = diag2Grad;
         ctx.lineWidth = 3;
         ctx.setLineDash([7, 5]);
@@ -1348,9 +1416,14 @@
       // --- 4. CONDUIT BY-PASS AU-DESSUS DE L'HEXAGONE ---
       const bpY = boxY + 18;
       ctx.save();
-      ctx.strokeStyle = state.bypass > 5 ? "rgba(52, 211, 153, 0.55)" : "rgba(100, 116, 139, 0.35)";
-      ctx.lineWidth = 2;
-      ctx.setLineDash([5, 4]);
+      ctx.strokeStyle =
+        state.bypass > 5
+          ? isFreeCoolingBypass
+            ? "#38bdf8"
+            : "rgba(52, 211, 153, 0.7)"
+          : "rgba(100, 116, 139, 0.35)";
+      ctx.lineWidth = isFreeCoolingBypass ? 3 : 2;
+      ctx.setLineDash([6, 4]);
       if (state.bypass > 5 && state.flowSup > 50) {
         ctx.lineDashOffset = -(flowPhaseSup * 0.9);
       }
@@ -1364,13 +1437,13 @@
 
       // Badge By-Pass
       ctx.fillStyle = "rgba(11, 15, 23, 0.88)";
-      ctx.strokeStyle = state.bypass > 5 ? "#10b981" : "#334155";
+      ctx.strokeStyle = state.bypass > 5 ? (isFreeCoolingBypass ? "#38bdf8" : "#10b981") : "#334155";
       ctx.lineWidth = 1.2;
       ctx.beginPath();
       ctx.roundRect(centerX - 46, bpY - 9, 92, 18, 4);
       ctx.fill();
       ctx.stroke();
-      ctx.fillStyle = state.bypass > 5 ? "#34d399" : "#94a3b8";
+      ctx.fillStyle = state.bypass > 5 ? (isFreeCoolingBypass ? "#7dd3fc" : "#34d399") : "#94a3b8";
       ctx.font = "bold 9.5px 'JetBrains Mono', monospace";
       ctx.textAlign = "center";
       ctx.fillText(`By-Pass: ${Math.round(state.bypass)}%`, centerX, bpY + 3);
@@ -1381,32 +1454,59 @@
 
       // A. Haut-Gauche : Air extérieur -> Échangeur (coule vers la DROITE)
       if (state.flowSup > 50) {
-        drawAnimatedDashStream(ctx, extLeftX, zoneLeftEnd - 6, topStreamY, 1, flowPhaseSup, ["#0284c7", "#0ea5e9", "#38bdf8"]);
-        drawAnimatedDashStream(ctx, boxX + 6, pHexTopLeft.x - 4, topStreamY, 1, flowPhaseSup, ["#38bdf8", "#2dd4bf"]);
+        if (isSummerCooling) {
+          // Été / Canicule : rouge vif extérieur -> orange chaud à l'entrée échangeur
+          drawAnimatedDashStream(ctx, extLeftX, zoneLeftEnd - 6, topStreamY, 1, flowPhaseSup, ["#ef4444", "#f97316"]);
+          drawAnimatedDashStream(ctx, boxX + 6, pHexTopLeft.x - 4, topStreamY, 1, flowPhaseSup, ["#f97316", "#fb923c"]);
+        } else {
+          // Hiver / Mi-saison / Free-cooling frais : bleu roi extérieur -> cyan clair
+          drawAnimatedDashStream(ctx, extLeftX, zoneLeftEnd - 6, topStreamY, 1, flowPhaseSup, ["#1d4ed8", "#0284c7", "#38bdf8"]);
+          drawAnimatedDashStream(ctx, boxX + 6, pHexTopLeft.x - 4, topStreamY, 1, flowPhaseSup, ["#38bdf8", "#67e8f9"]);
+        }
       }
-      drawDirectionArrow(ctx, zoneLeftEnd - 22, topStreamY + 24, 1, "#38bdf8");
+      drawDirectionArrow(ctx, zoneLeftEnd - 22, topStreamY + 24, 1, isSummerCooling ? "#ef4444" : "#38bdf8");
 
-      // B. Bas-Droite : Échangeur -> Soufflage (coule vers la DROITE)
+      // B. Bas-Droite : Échangeur / By-Pass -> Soufflage Locaux (coule vers la DROITE)
       if (state.flowSup > 50) {
-        const supColors = state.v3vCool > 15 ? ["#38bdf8", "#0ea5e9", "#0284c7"] : ["#ef4444", "#fb7185", "#fb923c"];
-        drawAnimatedDashStream(ctx, pHexBotRight.x + 4, boxX + boxW - 6, botStreamY, 1, flowPhaseSup, supColors);
-        drawAnimatedDashStream(ctx, zoneRightStart + 6, locRightX, botStreamY, 1, flowPhaseSup, supColors);
+        if (isSummerCooling || isFreeCoolingBypass) {
+          // Été / Climatisation ou Free-cooling nocturne : bleu roi -> bleu clair -> cyan frais en soufflage
+          drawAnimatedDashStream(ctx, pHexBotRight.x + 4, boxX + boxW - 6, botStreamY, 1, flowPhaseSup, ["#1d4ed8", "#2563eb"]);
+          drawAnimatedDashStream(ctx, zoneRightStart + 6, locRightX, botStreamY, 1, flowPhaseSup, ["#38bdf8", "#67e8f9"]);
+        } else {
+          // Hiver / Chauffage : rouge vif -> corail / orange chaud vers les locaux
+          drawAnimatedDashStream(ctx, pHexBotRight.x + 4, boxX + boxW - 6, botStreamY, 1, flowPhaseSup, ["#ef4444", "#f43f5e"]);
+          drawAnimatedDashStream(ctx, zoneRightStart + 6, locRightX, botStreamY, 1, flowPhaseSup, ["#fb7185", "#fb923c"]);
+        }
       }
-      drawDirectionArrow(ctx, zoneRightStart + 22, botStreamY + 24, 1, state.v3vCool > 15 ? "#38bdf8" : "#f97316");
+      drawDirectionArrow(ctx, zoneRightStart + 22, botStreamY + 24, 1, isSummerCooling || isFreeCoolingBypass ? "#38bdf8" : "#f97316");
 
-      // C. Haut-Droite : Reprise -> Échangeur (coule vers la GAUCHE)
+      // C. Haut-Droite : Reprise Locaux -> Échangeur (coule vers la GAUCHE)
       if (state.flowExt > 50) {
-        drawAnimatedDashStream(ctx, zoneRightStart + 6, locRightX, topStreamY, -1, flowPhaseExt, ["#d97706", "#b45309", "#a16207"]);
-        drawAnimatedDashStream(ctx, pHexTopRight.x + 4, boxX + boxW - 6, topStreamY, -1, flowPhaseExt, ["#f97316", "#ea580c"]);
+        if (isSummerCooling) {
+          // Été / Canicule : air repris frais des locaux (cyan -> bleu clair -> bleu roi)
+          drawAnimatedDashStream(ctx, zoneRightStart + 6, locRightX, topStreamY, -1, flowPhaseExt, ["#2563eb", "#38bdf8", "#67e8f9"]);
+          drawAnimatedDashStream(ctx, pHexTopRight.x + 4, boxX + boxW - 6, topStreamY, -1, flowPhaseExt, ["#1d4ed8", "#2563eb"]);
+        } else {
+          // Hiver / Mi-saison : air repris chaud des locaux (orange -> rouge)
+          drawAnimatedDashStream(ctx, zoneRightStart + 6, locRightX, topStreamY, -1, flowPhaseExt, ["#f97316", "#fb923c"]);
+          drawAnimatedDashStream(ctx, pHexTopRight.x + 4, boxX + boxW - 6, topStreamY, -1, flowPhaseExt, ["#ef4444", "#f97316"]);
+        }
       }
-      drawDirectionArrow(ctx, zoneRightStart + 22, topStreamY + 24, -1, "#f97316");
+      drawDirectionArrow(ctx, zoneRightStart + 22, topStreamY + 24, -1, isSummerCooling ? "#38bdf8" : "#f97316");
 
-      // D. Bas-Gauche : Échangeur -> Air rejeté (coule vers la GAUCHE)
+      // D. Bas-Gauche : Échangeur -> Air rejeté Extérieur (coule vers la GAUCHE)
       if (state.flowExt > 50) {
-        drawAnimatedDashStream(ctx, boxX + 6, pHexBotLeft.x - 4, botStreamY, -1, flowPhaseExt, ["#38bdf8", "#2dd4bf"]);
-        drawAnimatedDashStream(ctx, extLeftX, zoneLeftEnd - 6, botStreamY, -1, flowPhaseExt, ["#1d4ed8", "#0284c7", "#38bdf8"]);
+        if (isSummerCooling) {
+          // Été / Canicule : air rejeté réchauffé par l'échangeur (rouge vif extérieur <- orange chaud caisson)
+          drawAnimatedDashStream(ctx, boxX + 6, pHexBotLeft.x - 4, botStreamY, -1, flowPhaseExt, ["#f97316", "#fb923c"]);
+          drawAnimatedDashStream(ctx, extLeftX, zoneLeftEnd - 6, botStreamY, -1, flowPhaseExt, ["#ef4444", "#f97316"]);
+        } else {
+          // Hiver / Mi-saison : air rejeté refroidi par l'échangeur (bleu roi extérieur <- cyan caisson)
+          drawAnimatedDashStream(ctx, boxX + 6, pHexBotLeft.x - 4, botStreamY, -1, flowPhaseExt, ["#38bdf8", "#67e8f9"]);
+          drawAnimatedDashStream(ctx, extLeftX, zoneLeftEnd - 6, botStreamY, -1, flowPhaseExt, ["#1d4ed8", "#0284c7", "#38bdf8"]);
+        }
       }
-      drawDirectionArrow(ctx, zoneLeftEnd - 22, botStreamY + 24, -1, "#38bdf8");
+      drawDirectionArrow(ctx, zoneLeftEnd - 22, botStreamY + 24, -1, isSummerCooling ? "#ef4444" : "#38bdf8");
 
       // --- 6. LIBELLÉS PRINCIPAUX DES 4 GAINES (EXTÉRIEUR & LOCAUX) ---
       ctx.fillStyle = "#f1f5f9";
@@ -1850,7 +1950,7 @@
       requestAnimationFrame(animateSynoptic);
 
       setInterval(() => {
-        computePhysics();
+        computePhysics(1.2);
         pushHistoryPoint();
         drawTemperatureChart();
       }, 1200);
