@@ -207,7 +207,7 @@
   <!-- CONTENU PRINCIPAL -->
   <main class="flex-1 p-3 sm:p-4 flex flex-col lg:flex-row gap-4 max-w-[1920px] w-full mx-auto">
 
-    <!-- COLONNE GAUCHE (320px fixe sur desktop) : PARAMÈTRES, 10 CAS PRATIQUES & JOURNAL DE BORD -->
+    <!-- COLONNE GAUCHE (320px fixe sur desktop) : PARAMÈTRES & 10 CAS PRATIQUES -->
     <aside class="w-full lg:w-[320px] lg:min-w-[320px] lg:max-w-[320px] flex flex-col gap-4">
 
       <!-- PANNEAU PARAMÈTRES & ACTIONNEURS -->
@@ -335,22 +335,9 @@
         </div>
       </section>
 
-      <!-- JOURNAL DE BORD -->
-      <section class="scada-panel p-4 flex-1 flex flex-col min-h-[200px]">
-        <div class="flex items-center justify-between mb-2">
-          <h2 class="text-base font-bold text-[#60a5fa] tracking-wide">Journal de Bord</h2>
-          <button onclick="clearEventLog()" class="no-print bg-[#007bff] hover:bg-blue-600 text-white text-[11px] font-semibold px-2.5 py-1 rounded transition cursor-pointer">
-            Effacer l'historique
-          </button>
-        </div>
-        <div id="event-log" class="scada-subpanel p-2.5 flex-1 overflow-y-auto max-h-[210px] font-mono-tech text-[11px] space-y-1.5 text-slate-300">
-          <!-- Entrées du journal -->
-        </div>
-      </section>
-
     </aside>
 
-    <!-- ZONE PRINCIPALE DROITE : SYNOPTIQUE DOUBLE FLUX, TÉLÉMÉTRIE, ALARMES & GRAPHIQUE -->
+    <!-- ZONE PRINCIPALE DROITE : SYNOPTIQUE DOUBLE FLUX, TÉLÉMÉTRIE, ALARMES, GRAPHIQUE & JOURNAL DE BORD -->
     <div class="flex-1 min-w-0 flex flex-col gap-4">
 
       <!-- SYNOPTIQUE ANIMÉ DOUBLE FLUX -->
@@ -443,6 +430,19 @@
         <!-- Conteneur Graphique à hauteur strictement verrouillée (230px) pour iframe Google Sites -->
         <div id="chart-wrapper" class="relative w-full h-[230px] min-h-[230px] max-h-[230px] overflow-hidden scada-subpanel p-2">
           <canvas id="temp-chart-canvas" class="w-full h-full block"></canvas>
+        </div>
+      </section>
+
+      <!-- JOURNAL DE BORD (sous le graphique des températures) -->
+      <section class="scada-panel p-4 flex-1 flex flex-col min-h-[190px]">
+        <div class="flex items-center justify-between mb-2">
+          <h2 class="text-base font-bold text-[#60a5fa] tracking-wide">Journal de Bord</h2>
+          <button onclick="clearEventLog()" class="no-print bg-[#007bff] hover:bg-blue-600 text-white text-[11px] font-semibold px-2.5 py-1 rounded transition cursor-pointer">
+            Effacer l'historique
+          </button>
+        </div>
+        <div id="event-log" class="scada-subpanel p-2.5 flex-1 overflow-y-auto max-h-[210px] font-mono-tech text-[11px] space-y-1.5 text-slate-300">
+          <!-- Entrées du journal -->
         </div>
       </section>
 
