@@ -318,6 +318,11 @@
             <span>✔</span>
             <span id="case-resolved-text">Cas résolu : dilution CO₂ efficace</span>
           </div>
+          <!-- Bouton d'acquittement & réarmement sécurité incendie (Cas #10) -->
+          <button type="button" id="btn-reset-fire-case" onclick="acknowledgeFireAlarm()" class="hidden w-full bg-red-600 hover:bg-red-500 active:scale-[0.99] text-white font-mono-tech font-bold text-[11px] px-2.5 py-2 rounded border border-red-300/60 shadow-[0_0_14px_rgba(239,68,68,0.45)] transition flex items-center justify-center gap-1.5 cursor-pointer">
+            <span>🔔</span>
+            <span>Acquitter &amp; Réarmer Sécurité Incendie</span>
+          </button>
           <div class="text-[11px] text-slate-300 leading-relaxed">
             <strong class="text-sky-400">Objectif :</strong> <span id="case-objective">Maintenir 21°C en soufflage avec récupération d'énergie modulée.</span>
           </div>
@@ -400,12 +405,17 @@
         </div>
 
         <!-- BARRE D'ÉTAT / ALARMES -->
-        <div id="alarm-banner" class="mt-3 px-3.5 py-2 rounded-md border border-emerald-500/50 bg-emerald-500/15 text-emerald-400 font-mono-tech text-xs sm:text-sm font-semibold flex items-center justify-between transition-all">
+        <div id="alarm-banner" class="mt-3 px-3.5 py-2 rounded-md border border-emerald-500/50 bg-emerald-500/15 text-emerald-400 font-mono-tech text-xs sm:text-sm font-semibold flex flex-wrap items-center justify-between gap-2 transition-all">
           <div class="flex items-center gap-2">
             <span id="alarm-icon">✔</span>
             <span id="alarm-text">Aucune alarme — Fonctionnement nominal double flux</span>
           </div>
-          <span id="alarm-code" class="text-[11px] opacity-80">SYS-OK</span>
+          <div class="flex items-center gap-2.5">
+            <button type="button" id="btn-reset-fire-banner" onclick="acknowledgeFireAlarm()" class="hidden bg-red-600 hover:bg-red-500 active:scale-95 text-white font-mono-tech font-bold text-[11px] px-2.5 py-1 rounded border border-red-200/70 shadow-md transition cursor-pointer">
+              Acquitter &amp; Réarmer Sécurité Incendie
+            </button>
+            <span id="alarm-code" class="text-[11px] opacity-80">SYS-OK</span>
+          </div>
         </div>
       </section>
 
@@ -584,13 +594,13 @@
         tagColor: "red",
         autoMode: false,
         params: {
-          fanSup: 0, fanExt: 0, bypass: 0, v3vHeat: 100, v3vCool: 0, dampers: 0,
+          fanSup: 0, fanExt: 0, bypass: 0, v3vHeat: 0, v3vCool: 0, dampers: 0,
           tExt: -6.0, rhExt: 80, tRet: 19.0, co2: 600, tSetpoint: 21.0,
           filterFouling: false, frostFault: true, fireAlarm: false
         },
-        objective: "Vérifier la chaîne de sécurité matérielle en cas de risque de gel sur la batterie à eau chaude.",
-        observe: "Arrêt immédiat des deux ventilateurs (0%), fermeture des registres extérieurs, V3V chauffage forcée à 100%.",
-        diagnosis: "Déclenchement thermostat antigivre (< 5°C) : contrôler le circulateur eau chaude et la chaudière."
+        objective: "Rétablir la protection hors-gel de la batterie à eau chaude (> +5°C) afin de lever le défaut antigivre.",
+        observe: "CTA arrêtée par sécurité (0%), V3V chauffage initialement fermée à 0% par -6°C extérieur (T° antigivre < 5°C).",
+        diagnosis: "Ouvrir la V3V Chauffage (≥ 45 %) pour réchauffer la batterie au-dessus de +5°C : le défaut s'acquitte et la CTA redémarre."
       },
       {
         id: 10,
@@ -604,9 +614,9 @@
           tExt: 18.0, rhExt: 50, tRet: 36.0, co2: 1900, tSetpoint: 21.0,
           filterFouling: false, frostFault: false, fireAlarm: true
         },
-        objective: "Observer la mise en sécurité incendie de la CTA suite à une détection fumée (DAD).",
+        objective: "Mettre la CTA en sécurité lors d'une détection incendie, puis effectuer la procédure GTB d'acquittement et réarmement.",
         observe: "Arrêt total soufflage et extraction (0%), fermeture des clapets coupe-feu, alarme critique rouge clignotante.",
-        diagnosis: "Mise en sécurité incendie active : ne pas réarmer la CTA avant levée de doute SSI."
+        diagnosis: "Cliquer sur « Acquitter & Réarmer Sécurité Incendie » après levée de doute SSI pour relancer la ventilation."
       }
     ];
 
@@ -631,6 +641,9 @@
       fireAlarm: false,
       co2WasHigh: false,
       case6Resolved: false,
+      case9Resolved: false,
+      case10Resolved: false,
+      tFrostCoil: 18.0,
       // Grandeurs calculées en temps réel
       tAfterExch: 19.9,
       tSup: 21.0,
@@ -679,6 +692,8 @@
       caseTag: document.getElementById("case-tag"),
       caseResolvedBadge: document.getElementById("case-resolved-badge"),
       caseResolvedText: document.getElementById("case-resolved-text"),
+      btnResetFireCase: document.getElementById("btn-reset-fire-case"),
+      btnResetFireBanner: document.getElementById("btn-reset-fire-banner"),
       caseObjective: document.getElementById("case-objective"),
       caseObserve: document.getElementById("case-observe"),
       caseDiagnosis: document.getElementById("case-diagnosis"),
@@ -758,6 +773,9 @@
       Object.assign(state, c.params);
       state.co2WasHigh = state.co2 > 1000;
       state.case6Resolved = false;
+      state.case9Resolved = false;
+      state.case10Resolved = false;
+      state.tFrostCoil = state.frostFault ? 2.5 : Math.max(8, state.tExt + 12);
 
       syncInputsFromState();
       renderCasesButtons();
@@ -771,6 +789,7 @@
       if (dom.caseResolvedBadge) {
         dom.caseResolvedBadge.classList.add("hidden");
       }
+      updateFireResetButtons();
 
       const tagStyles = {
         emerald: "bg-emerald-500/20 text-emerald-300",
@@ -782,6 +801,38 @@
       dom.caseTag.className = `text-[10px] font-mono-tech px-1.5 py-0.5 rounded ${tagStyles[c.tagColor] || tagStyles.cyan}`;
 
       addLog(`Scénario activé : ${c.title}`, "case");
+      computePhysics();
+    }
+
+    function updateFireResetButtons() {
+      const showBtn = Boolean(state.fireAlarm);
+      if (dom.btnResetFireCase) {
+        dom.btnResetFireCase.classList.toggle("hidden", !showBtn);
+      }
+      if (dom.btnResetFireBanner) {
+        dom.btnResetFireBanner.classList.toggle("hidden", !showBtn);
+      }
+    }
+
+    function acknowledgeFireAlarm() {
+      if (!state.fireAlarm) return;
+      state.fireAlarm = false;
+      state.dampers = 100;
+      state.bypass = 20;
+      state.autoMode = true;
+      state.fanSup = 80;
+      state.fanExt = 80;
+      state.case10Resolved = true;
+
+      updateFireResetButtons();
+      syncInputsFromState();
+      addLog("Sécurité incendie acquittée & CTA réarmée : ouverture des clapets et remise en service ventilation (80 %).", "success");
+
+      if (state.activeCaseId === 10 && dom.caseResolvedBadge) {
+        dom.caseResolvedText.textContent = "Cas résolu : alarme incendie acquittée & CTA réarmée";
+        dom.caseResolvedBadge.classList.remove("hidden");
+      }
+
       computePhysics();
     }
 
@@ -846,25 +897,64 @@
             state.v3vHeat += (0 - state.v3vHeat) * 0.3;
           } else {
             state.bypass += (0 - state.bypass) * 0.3;
-            const remainingHeat = Math.max(0, state.tSetpoint - idealExchTemp);
-            const targetHeat = Math.min(100, (remainingHeat / 14) * 100);
+            const deficit = Math.max(0, state.tSetpoint - idealExchTemp);
+            const targetHeat = Math.min(100, Math.round((deficit / 16.0) * 100));
             state.v3vHeat += (targetHeat - state.v3vHeat) * 0.25;
           }
           state.v3vCool += (0 - state.v3vCool) * 0.3;
         } else if (canRecoverCool) {
           state.bypass += (0 - state.bypass) * 0.3;
+          state.v3vHeat += (0 - state.v3vHeat) * 0.3;
           const idealExchTemp = state.tExt - 0.82 * (state.tExt - state.tRet);
-          const remainingCool = Math.max(0, idealExchTemp - state.tSetpoint);
-          const targetCool = Math.min(100, (remainingCool / 10) * 100);
+          const excess = Math.max(0, idealExchTemp - state.tSetpoint);
+          const targetCool = Math.min(100, Math.round((excess / 13.0) * 100));
           state.v3vCool += (targetCool - state.v3vCool) * 0.25;
-          state.v3vHeat += (0 - state.v3vHeat) * 0.3;
         } else {
-          state.bypass += (50 - state.bypass) * 0.2;
-          state.v3vHeat += (0 - state.v3vHeat) * 0.3;
-          state.v3vCool += (0 - state.v3vCool) * 0.3;
+          state.bypass += (15 - state.bypass) * 0.2;
+          if (deltaNeed > 0.2) {
+            const targetHeat = Math.min(100, Math.round((deltaNeed / 16.0) * 100));
+            state.v3vHeat += (targetHeat - state.v3vHeat) * 0.25;
+            state.v3vCool += (0 - state.v3vCool) * 0.3;
+          } else if (deltaNeed < -0.2) {
+            const targetCool = Math.min(100, Math.round((-deltaNeed / 13.0) * 100));
+            state.v3vCool += (targetCool - state.v3vCool) * 0.25;
+            state.v3vHeat += (0 - state.v3vHeat) * 0.3;
+          } else {
+            state.v3vHeat += (0 - state.v3vHeat) * 0.25;
+            state.v3vCool += (0 - state.v3vCool) * 0.25;
+          }
+        }
+
+        // Protection antigivre préventive en mode auto
+        const predictedRejet = state.tRet - 0.82 * (1 - state.bypass / 100) * (state.tRet - state.tExt);
+        if (predictedRejet < 1.0 && state.tExt < 0) {
+          state.bypass = Math.min(100, Math.max(state.bypass, 30));
         }
 
         syncInputsFromState();
+      }
+
+      // 1b. Gestion interactive du défaut antigivre batterie chaude (Cas #9)
+      state.tFrostCoil = state.tExt + (state.v3vHeat / 100) * 26.0 + (state.tRet - state.tExt) * 0.25;
+      if (state.frostFault) {
+        // Tant que la protection hors-gel n'est pas rétablie (V3V < 45 % ou T° antigivre <= 5°C), la CTA reste bridée à 0 %
+        if (state.v3vHeat >= 45 || state.tFrostCoil > 5.0) {
+          state.frostFault = false;
+          state.dampers = 100;
+          state.fanSup = 75;
+          state.fanExt = 75;
+          state.case9Resolved = true;
+          syncInputsFromState();
+          addLog(`Protection hors-gel rétablie (V3V Chaud ${Math.round(state.v3vHeat)}%, T° batterie ${state.tFrostCoil.toFixed(1)}°C > +5°C) : défaut antigivre acquitté & CTA relancée.`, "success");
+          if (state.activeCaseId === 9 && dom.caseResolvedBadge) {
+            dom.caseResolvedText.textContent = "Cas résolu : protection hors-gel rétablie";
+            dom.caseResolvedBadge.classList.remove("hidden");
+          }
+        } else {
+          state.fanSup = 0;
+          state.fanExt = 0;
+          state.dampers = 0;
+        }
       }
 
       // 2. Calcul des débits aérauliques réels (nominal 3000 m³/h à 100%)
@@ -950,12 +1040,23 @@
           dom.caseResolvedBadge.classList.add("hidden");
         }
       }
+
+      // Maintien visuel du badge de résolution pour les cas 9 et 10
+      if (state.activeCaseId === 9 && state.case9Resolved && dom.caseResolvedBadge) {
+        dom.caseResolvedText.textContent = "Cas résolu : protection hors-gel rétablie";
+        dom.caseResolvedBadge.classList.remove("hidden");
+      }
+      if (state.activeCaseId === 10 && state.case10Resolved && dom.caseResolvedBadge) {
+        dom.caseResolvedText.textContent = "Cas résolu : alarme incendie acquittée & CTA réarmée";
+        dom.caseResolvedBadge.classList.remove("hidden");
+      }
     }
 
     function evaluateAlarms() {
       const prevCode = state.alarmCode;
       const wasHighCo2 = state.co2WasHigh;
       state.co2WasHigh = state.co2 > 1000;
+      updateFireResetButtons();
 
       if (state.fireAlarm) {
         state.alarmLevel = "critical";
@@ -964,7 +1065,7 @@
       } else if (state.frostFault) {
         state.alarmLevel = "critical";
         state.alarmCode = "ALM-ANTIGEL";
-        state.alarmMessage = "DÉFAUT ANTIGIVRE BATTERIE CHAUDE (< 5°C) — CTA arrêtée, V3V chaud forcée à 100% !";
+        state.alarmMessage = `DÉFAUT ANTIGIVRE BATTERIE CHAUDE (${state.tFrostCoil.toFixed(1)}°C < +5°C) — Ouvrir V3V Chauffage (≥ 45 %) pour réarmer !`;
       } else if (state.tRejet < 0.5 && state.flowExt > 300 && state.bypass < 20) {
         state.alarmLevel = "warning";
         state.alarmCode = "WARN-GIVRE-ECH";
