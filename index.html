@@ -355,12 +355,16 @@
         </div>
 
         <!-- Conteneur Canvas Synoptique (hauteur strictement verrouillée à 360px pour Google Sites) -->
-        <div id="synoptic-wrapper" class="relative w-full h-[360px] min-h-[360px] max-h-[360px] rounded-xl overflow-hidden border border-sky-500/35 shadow-[0_0_25px_rgba(56,189,248,0.12)] bg-[#080c14]">
+        <div id="synoptic-wrapper" class="relative w-full h-[360px] min-h-[360px] max-h-[360px] overflow-hidden rounded-lg border border-[#1e293b] bg-[#080c14]">
           <canvas id="cta-synoptic-canvas" class="w-full h-full block"></canvas>
         </div>
 
-        <!-- BANDEAU TÉLÉMÉTRIE (7 INDICATEURS CLÉS) -->
-        <div class="grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-7 gap-2 mt-3 text-xs">
+        <!-- BANDEAU TÉLÉMÉTRIE (8 INDICATEURS CLÉS DONT ΔT SOUFFLAGE - REPRISE) -->
+        <div class="grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-8 gap-2 mt-3 text-xs">
+          <div class="scada-subpanel px-2.5 py-2">
+            <span class="text-slate-400 block text-[10px] uppercase">ΔT (Souf − Rep)</span>
+            <span id="kpi-delta-t" class="font-mono-tech font-bold text-emerald-400 text-sm">-1.0 °C</span>
+          </div>
           <div class="scada-subpanel px-2.5 py-2">
             <span class="text-slate-400 block text-[10px] uppercase">Rendement Éch.</span>
             <span id="kpi-efficiency" class="font-mono-tech font-bold text-emerald-400 text-sm">70.0%</span>
@@ -385,7 +389,7 @@
             <span class="text-slate-400 block text-[10px] uppercase">CO₂ Locaux</span>
             <span id="kpi-co2" class="font-mono-tech font-bold text-cyan-300 text-sm">620 ppm</span>
           </div>
-          <div class="scada-subpanel px-2.5 py-2 col-span-2 sm:col-span-1">
+          <div class="scada-subpanel px-2.5 py-2">
             <span class="text-slate-400 block text-[10px] uppercase">Humidité Abs.</span>
             <span id="kpi-abs-humidity" class="font-mono-tech font-bold text-slate-200 text-sm">5.3 g/kg</span>
           </div>
@@ -635,6 +639,10 @@
       tRet: 22.0,
       co2: 620,
       tSetpoint: 21.0,
+      // États PID cascade (boucle externe confort + boucle interne vannes)
+      pidHeatIntegral: 0,
+      pidCoolIntegral: 0,
+      tSupplyTarget: 21.0,
       // États spéciaux de défaut
       filterFouling: false,
       frostFault: false,
@@ -648,6 +656,7 @@
       tAfterExch: 19.9,
       tSup: 21.0,
       tRejet: 17.1,
+      deltaT: -1.0,
       exchEff: 70.0,
       flowSup: 2400,
       flowExt: 2400,
@@ -698,6 +707,7 @@
       caseObserve: document.getElementById("case-observe"),
       caseDiagnosis: document.getElementById("case-diagnosis"),
       eventLog: document.getElementById("event-log"),
+      kpiDeltaT: document.getElementById("kpi-delta-t"),
       kpiEfficiency: document.getElementById("kpi-efficiency"),
       kpiRecoveredKw: document.getElementById("kpi-recovered-kw"),
       kpiCoilsKw: document.getElementById("kpi-coils-kw"),
@@ -771,6 +781,9 @@
       state.activeCaseId = c.id;
       state.autoMode = c.autoMode;
       Object.assign(state, c.params);
+      state.pidHeatIntegral = c.params.v3vHeat || 0;
+      state.pidCoolIntegral = c.params.v3vCool || 0;
+      state.tSupplyTarget = c.params.tSetpoint || 21.0;
       state.co2WasHigh = state.co2 > 1000;
       state.case6Resolved = false;
       state.case9Resolved = false;
@@ -844,9 +857,18 @@
       dom.sliderV3vHeat.value = Math.round(state.v3vHeat);
       dom.sliderV3vCool.value = Math.round(state.v3vCool);
 
-      dom.inpTExt.value = state.tExt;
-      dom.inpRhExt.value = state.rhExt;
-      dom.inpTRet.value = state.tRet;
+      if (document.activeElement !== dom.inpTExt) {
+        dom.inpTExt.value = Number(state.tExt).toFixed(1);
+      }
+      if (document.activeElement !== dom.inpRhExt) {
+        dom.inpRhExt.value = Math.round(state.rhExt);
+      }
+      if (document.activeElement !== dom.inpTRet) {
+        const formattedRet = Number(state.tRet).toFixed(1);
+        if (dom.inpTRet.value !== formattedRet) {
+          dom.inpTRet.value = formattedRet;
+        }
+      }
 
       const lockActuators = state.autoMode && !state.fireAlarm && !state.frostFault;
       dom.sliderBypass.disabled = lockActuators;
@@ -869,82 +891,135 @@
       dom.valV3vCool.textContent = `${Math.round(state.v3vCool)}%`;
     }
 
-    // --- 4. MOTEUR PHYSIQUE & RÉGULATION PID DOUBLE FLUX ---
+    function clampVal(val, min, max) {
+      return Math.max(min, Math.min(max, val));
+    }
+
+    // --- 4. MOTEUR THERMODYNAMIQUE & RÉGULATION PID EN CASCADE ---
     function computePhysics(dtSeconds = 0) {
-      // 1. Régulation automatique PID vers la consigne confort (21°C)
+      const effectiveDt = dtSeconds > 0 ? dtSeconds : 0.4;
+
+      // 1. Calcul des débits aérauliques réels (nominal 3000 m³/h à 100%)
+      const damperFactor = state.dampers / 100;
+      const foulingFactor = state.filterFouling ? 0.75 : 1.0;
+      const calcFlows = () => {
+        state.flowSup = Math.round(3000 * (state.fanSup / 100) * damperFactor * foulingFactor);
+        state.flowExt = Math.round(3000 * (state.fanExt / 100) * damperFactor * foulingFactor);
+      };
+      calcFlows();
+
+      // 2. Régulation PID en cascade (Mode Auto : boucle externe confort local -> consigne soufflage bornée -> boucle interne PI vannes)
       if (state.autoMode && !state.fireAlarm && !state.frostFault) {
+        // Modulation ventilation QAI si pic CO2
         if (state.co2 > 1000) {
-          const targetFan = Math.min(100, 80 + ((state.co2 - 1000) / 450) * 20);
+          const targetFan = clampVal(80 + ((state.co2 - 1000) / 450) * 20, 80, 100);
           state.fanSup += (targetFan - state.fanSup) * 0.25;
           state.fanExt += (targetFan - state.fanExt) * 0.25;
+          calcFlows();
         }
 
-        const deltaNeed = state.tSetpoint - state.tExt;
-        const canRecoverHeat = state.tRet > state.tExt + 1.0 && deltaNeed > 0.5;
-        const canRecoverCool = state.tRet < state.tExt - 1.0 && deltaNeed < -0.5;
-        const freeCoolingUseful = state.tExt < state.tRet - 1.5 && state.tRet > state.tSetpoint + 1.0;
+        // Boucle externe : erreur thermique du local (Consigne - T° Reprise)
+        const errRoom = state.tSetpoint - state.tRet;
 
-        if (freeCoolingUseful) {
-          state.bypass += (100 - state.bypass) * 0.3;
-          state.v3vHeat += (0 - state.v3vHeat) * 0.3;
-          state.v3vCool += (0 - state.v3vCool) * 0.3;
-        } else if (canRecoverHeat) {
-          const idealExchTemp = state.tExt + 0.82 * (state.tRet - state.tExt);
-          if (idealExchTemp > state.tSetpoint + 0.4) {
-            const neededEff = Math.max(0, Math.min(0.82, (state.tSetpoint - state.tExt) / (state.tRet - state.tExt)));
-            const targetBypass = Math.round((1 - neededEff / 0.82) * 100);
-            state.bypass += (targetBypass - state.bypass) * 0.25;
-            state.v3vHeat += (0 - state.v3vHeat) * 0.3;
+        if (errRoom > 0.1) {
+          // Demande de chauffage : soufflage borné entre +3°C et +10°C au-dessus de T° Reprise (régime établi ~+5 à +8°C)
+          const desiredOffset = clampVal(errRoom * 3.5 + 3.0, 3.0, 10.0);
+          state.tSupplyTarget = state.tRet + desiredOffset;
+
+          // Récupération de chaleur maximale (by-pass 0%) si l'air extrait est plus chaud que l'air extérieur
+          if (state.tRet > state.tExt + 0.5) {
+            state.bypass += (0 - state.bypass) * 0.35;
           } else {
-            state.bypass += (0 - state.bypass) * 0.3;
-            const deficit = Math.max(0, state.tSetpoint - idealExchTemp);
-            const targetHeat = Math.min(100, Math.round((deficit / 16.0) * 100));
-            state.v3vHeat += (targetHeat - state.v3vHeat) * 0.25;
+            // Si l'air extérieur est plus chaud que la reprise, ouvrir le by-pass pour profiter de l'apport gratuit
+            state.bypass += (100 - state.bypass) * 0.35;
           }
-          state.v3vCool += (0 - state.v3vCool) * 0.3;
-        } else if (canRecoverCool) {
-          state.bypass += (0 - state.bypass) * 0.3;
-          state.v3vHeat += (0 - state.v3vHeat) * 0.3;
-          const idealExchTemp = state.tExt - 0.82 * (state.tExt - state.tRet);
-          const excess = Math.max(0, idealExchTemp - state.tSetpoint);
-          const targetCool = Math.min(100, Math.round((excess / 13.0) * 100));
-          state.v3vCool += (targetCool - state.v3vCool) * 0.25;
+        } else if (errRoom < -0.1) {
+          // Demande de rafraîchissement : priorité au Free-Cooling par By-Pass si l'air extérieur est plus frais que la reprise
+          const freeCoolingAvailable = state.tExt < state.tRet - 1.0;
+          if (freeCoolingAvailable) {
+            const targetBypass = clampVal(Math.abs(errRoom) * 55, 25, 100);
+            state.bypass += (targetBypass - state.bypass) * 0.35;
+          } else {
+            // Canicule : fermer le by-pass (0%) pour récupérer la fraîcheur de l'air extrait
+            state.bypass += (0 - state.bypass) * 0.35;
+          }
+
+          // Consigne de soufflage bornée entre -4°C et -8.5°C sous T° Reprise (plafonnée à -10°C max anti-courants d'air)
+          const desiredCoolOffset = clampVal(Math.abs(errRoom) * 3.5 + 3.5, 4.0, 8.5);
+          state.tSupplyTarget = Math.max(state.tRet - 10.0, state.tRet - desiredCoolOffset);
         } else {
-          state.bypass += (15 - state.bypass) * 0.2;
-          if (deltaNeed > 0.2) {
-            const targetHeat = Math.min(100, Math.round((deltaNeed / 16.0) * 100));
-            state.v3vHeat += (targetHeat - state.v3vHeat) * 0.25;
-            state.v3vCool += (0 - state.v3vCool) * 0.3;
-          } else if (deltaNeed < -0.2) {
-            const targetCool = Math.min(100, Math.round((-deltaNeed / 13.0) * 100));
-            state.v3vCool += (targetCool - state.v3vCool) * 0.25;
-            state.v3vHeat += (0 - state.v3vHeat) * 0.3;
+          // Bande morte (|errRoom| <= 0.1°C) : maintien neutre proche de T° Reprise (0 à +1.5°C) sans pompage
+          state.tSupplyTarget = state.tRet + clampVal(errRoom * 6.0 + 0.5, 0.0, 1.5);
+          if (state.tRet > state.tExt + 2.0) {
+            const passiveEffNeeded = clampVal((state.tSupplyTarget - state.tExt) / Math.max(0.5, state.tRet - state.tExt), 0, 0.85);
+            const targetBypass = Math.round((1 - passiveEffNeeded / 0.85) * 100);
+            state.bypass += (targetBypass - state.bypass) * 0.25;
           } else {
-            state.v3vHeat += (0 - state.v3vHeat) * 0.25;
-            state.v3vCool += (0 - state.v3vCool) * 0.25;
+            state.bypass += (15 - state.bypass) * 0.25;
           }
         }
 
-        // Protection antigivre préventive en mode auto
-        const predictedRejet = state.tRet - 0.82 * (1 - state.bypass / 100) * (state.tRet - state.tExt);
+        // Protection antigivre échangeur préventive en mode Auto
+        const predictedRejet = state.tRet - 0.85 * (1 - state.bypass / 100) * (state.tRet - state.tExt);
         if (predictedRejet < 1.0 && state.tExt < 0) {
-          state.bypass = Math.min(100, Math.max(state.bypass, 30));
+          state.bypass = clampVal(Math.max(state.bypass, 30), 0, 100);
         }
 
-        syncInputsFromState();
+        // Estimation de la température après échangeur pour la boucle interne PI des vannes
+        const nominalEffEst = 0.85;
+        const bypassFactorEst = 1 - state.bypass / 100;
+        const balanceFactorEst =
+          Math.max(state.flowSup, state.flowExt) > 0
+            ? Math.min(state.flowSup, state.flowExt) / Math.max(state.flowSup, state.flowExt)
+            : 0;
+        const estEff = nominalEffEst * bypassFactorEst * (0.45 + 0.55 * balanceFactorEst);
+        const estAfterExch = state.tExt + estEff * (state.tRet - state.tExt);
+
+        // Boucle interne PI avec anti-windup sur V3V Chauffage et V3V Froid (verrouillage mutuel)
+        const supplyError = state.tSupplyTarget - estAfterExch;
+        const flowRatioCoil = clampVal(state.flowSup / 2400, 0.25, 1.25);
+        // Gain thermique maximal des batteries selon le débit traversant (temps de séjour)
+        const maxHeatGain = clampVal(17.5 / Math.pow(flowRatioCoil, 0.35), 11.0, 23.0);
+        const maxCoolDrop = clampVal(14.0 / Math.pow(flowRatioCoil, 0.35), 9.0, 19.0);
+
+        if (supplyError > 0.15 && errRoom >= -0.1) {
+          // Mode batterie chaude actif, batterie froide verrouillée à 0%
+          state.v3vCool = 0;
+          state.pidCoolIntegral = 0;
+          const kpHeat = 100 / maxHeatGain;
+          state.pidHeatIntegral = clampVal(state.pidHeatIntegral + supplyError * 14.0 * effectiveDt, 0, 100);
+          const rawHeat = supplyError * kpHeat * 0.65 + state.pidHeatIntegral * 0.35;
+          state.v3vHeat = clampVal(rawHeat, 0, 100);
+        } else if (supplyError < -0.15 && errRoom <= 0.1) {
+          // Mode batterie froide actif uniquement si le free-cooling ne suffit pas
+          state.v3vHeat = 0;
+          state.pidHeatIntegral = 0;
+          const coolNeed = Math.abs(supplyError);
+          const kpCool = 100 / maxCoolDrop;
+          state.pidCoolIntegral = clampVal(state.pidCoolIntegral + coolNeed * 14.0 * effectiveDt, 0, 100);
+          const rawCool = coolNeed * kpCool * 0.65 + state.pidCoolIntegral * 0.35;
+          state.v3vCool = clampVal(rawCool, 0, 100);
+        } else {
+          // Aucun appoint nécessaire : fermeture douce des deux batteries
+          state.v3vHeat += (0 - state.v3vHeat) * 0.4;
+          state.v3vCool += (0 - state.v3vCool) * 0.4;
+          if (state.v3vHeat < 1) state.v3vHeat = 0;
+          if (state.v3vCool < 1) state.v3vCool = 0;
+          state.pidHeatIntegral *= 0.8;
+          state.pidCoolIntegral *= 0.8;
+        }
       }
 
-      // 1b. Gestion interactive du défaut antigivre batterie chaude (Cas #9)
+      // 3. Gestion interactive du défaut antigivre batterie chaude (Cas #9)
       state.tFrostCoil = state.tExt + (state.v3vHeat / 100) * 26.0 + (state.tRet - state.tExt) * 0.25;
       if (state.frostFault) {
-        // Tant que la protection hors-gel n'est pas rétablie (V3V < 45 % ou T° antigivre <= 5°C), la CTA reste bridée à 0 %
         if (state.v3vHeat >= 45 || state.tFrostCoil > 5.0) {
           state.frostFault = false;
           state.dampers = 100;
           state.fanSup = 75;
           state.fanExt = 75;
           state.case9Resolved = true;
-          syncInputsFromState();
+          calcFlows();
           addLog(`Protection hors-gel rétablie (V3V Chaud ${Math.round(state.v3vHeat)}%, T° batterie ${state.tFrostCoil.toFixed(1)}°C > +5°C) : défaut antigivre acquitté & CTA relancée.`, "success");
           if (state.activeCaseId === 9 && dom.caseResolvedBadge) {
             dom.caseResolvedText.textContent = "Cas résolu : protection hors-gel rétablie";
@@ -954,24 +1029,86 @@
           state.fanSup = 0;
           state.fanExt = 0;
           state.dampers = 0;
+          calcFlows();
         }
       }
 
-      // 2. Calcul des débits aérauliques réels (nominal 3000 m³/h à 100%)
-      const damperFactor = state.dampers / 100;
-      const foulingFactor = state.filterFouling ? 0.75 : 1.0;
-      state.flowSup = Math.round(3000 * (state.fanSup / 100) * damperFactor * foulingFactor);
-      state.flowExt = Math.round(3000 * (state.fanExt / 100) * damperFactor * foulingFactor);
+      // 4. Chaîne thermodynamique dans le caisson CTA (Échangeur -> Batteries -> Soufflage)
+      const nominalEff = 0.85;
+      const bypassFactor = 1 - state.bypass / 100;
+      const balanceFactor =
+        Math.max(state.flowSup, state.flowExt) > 0
+          ? Math.min(state.flowSup, state.flowExt) / Math.max(state.flowSup, state.flowExt)
+          : 0;
 
-      // 2b. Modèle dynamique temps réel du CO2 (bilan apport d'occupation vs dilution par air neuf)
+      const realEff = state.flowSup > 0 ? nominalEff * bypassFactor * (0.45 + 0.55 * balanceFactor) : 0;
+      state.exchEff = clampVal(realEff * 100, 0, 85);
+
+      // Température après échangeur (conservation d'énergie entre air neuf et air extrait)
+      state.tAfterExch = state.tExt + realEff * (state.tRet - state.tExt);
+
+      // Échange thermique des batteries chaude et froide selon ouverture vanne ET débit traversant
+      const flowRatioCoil = state.flowSup > 0 ? clampVal(state.flowSup / 2400, 0.25, 1.25) : 1.0;
+      const coilHeatGainMax = clampVal(17.5 / Math.pow(flowRatioCoil, 0.35), 11.0, 23.0);
+      const coilCoolDropMax = clampVal(14.0 / Math.pow(flowRatioCoil, 0.35), 9.0, 19.0);
+
+      const deltaHeat = (state.v3vHeat / 100) * coilHeatGainMax;
+      const deltaCool = (state.v3vCool / 100) * coilCoolDropMax;
+
+      if (state.flowSup > 30) {
+        state.tSup = state.tAfterExch + deltaHeat - deltaCool;
+      } else {
+        // Ventilateur à l'arrêt : la sonde de soufflage converge vers l'ambiance du caisson / local
+        const ambientCasing = (state.tRet + state.tExt) * 0.5 + deltaHeat * 0.2 - deltaCool * 0.2;
+        state.tSup += (ambientCasing - state.tSup) * 0.25;
+      }
+
+      // Température air rejeté (bilan énergétique côté extraction)
+      const heatTransferredToSup = state.tAfterExch - state.tExt;
+      const flowRatioSupExt = state.flowExt > 0 ? state.flowSup / state.flowExt : 0;
+      state.tRejet = state.flowExt > 30
+        ? state.tRet - heatTransferredToSup * clampVal(flowRatioSupExt, 0, 1.25)
+        : state.tRet;
+
+      // 5. Bilan énergétique dynamique du local (T° Reprise évolue sur TOUS les modes et cas pratiques)
+      if (dtSeconds > 0 && document.activeElement !== dom.inpTRet) {
+        const supplyFlowRatio = clampVal(state.flowSup / 2400, 0, 1.25);
+
+        // Charges internes & solaires du bâtiment (en °C équivalents d'élévation thermique)
+        let internalGainBias = 1.6; // Occupation tertiaire standard
+        if (state.activeCaseId === 4) {
+          internalGainBias = 4.2; // Apports solaires & canicule
+        } else if (state.activeCaseId === 5) {
+          internalGainBias = 0.4; // Régime réduit nocturne
+        } else if (state.activeCaseId === 6) {
+          internalGainBias = 2.8; // Forte occupation salle pleine
+        } else if (state.activeCaseId === 10 || state.fireAlarm) {
+          internalGainBias = 8.0; // Dégagement thermique incendie
+        }
+
+        // Coefficient d'échange convectif de la CTA vs déperditions/gains de l'enveloppe du bâtiment
+        const kAirSupply = 0.055 * supplyFlowRatio;
+        const kEnvelope = 0.014;
+
+        // Équation différentielle thermique du local : dT_ret/dt = k_air*(T_sup - T_ret) + k_env*(T_ext + gains - T_ret)
+        const dTRet = (kAirSupply * (state.tSup - state.tRet) + kEnvelope * (state.tExt + internalGainBias - state.tRet)) * dtSeconds;
+        state.tRet = clampVal(state.tRet + dTRet, 5.0, 45.0);
+      }
+
+      // Écart thermique soufflage - reprise
+      state.deltaT = state.tSup - state.tRet;
+
+      // Synchronisation des sliders et inputs après calcul PID et bilan local
+      if (state.autoMode || state.frostFault || dtSeconds > 0) {
+        syncInputsFromState();
+      }
+
+      // 6. Modèle dynamique temps réel du CO2 (bilan apport d'occupation vs dilution par air neuf)
       if (dtSeconds > 0 && !state.fireAlarm) {
         const co2Outdoor = 420;
         const isHighOccupancy = state.activeCaseId === 6;
-        // Apport interne d'occupation (+26 ppm/s en salle pleine cas 6, +12 ppm/s en occupation standard)
         const generationRate = isHighOccupancy ? 26.0 : 12.0;
-        // Débit effectif d'air neuf renouvelé (0 à 100 %)
         const effectiveVentRatio = ((state.fanSup + state.fanExt) / 200) * damperFactor * foulingFactor;
-        // Dilution proportionnelle au débit d'air neuf (à 100% en cas 6 : cible ~805 ppm, à 35% : cible ~1430 ppm)
         const dilutionRate = isHighOccupancy ? 0.068 * effectiveVentRatio : 0.045 * effectiveVentRatio;
         const dCo2 = (generationRate - dilutionRate * (state.co2 - co2Outdoor)) * dtSeconds;
         state.co2 = Math.max(co2Outdoor, Math.min(2500, Math.round(state.co2 + dCo2)));
@@ -984,40 +1121,32 @@
         ? 0
         : Math.round(140 * Math.pow(state.flowSup / 2400, 1.3) * Math.min(1.45, Math.max(0.65, flowRatio)));
 
-      // 3. Calcul thermique de l'échangeur double flux
-      const nominalEff = 0.82;
-      const bypassFactor = 1 - state.bypass / 100;
-      const balanceFactor =
-        Math.max(state.flowSup, state.flowExt) > 0
-          ? Math.min(state.flowSup, state.flowExt) / Math.max(state.flowSup, state.flowExt)
-          : 0;
-
-      const realEff = nominalEff * bypassFactor * (0.45 + 0.55 * balanceFactor);
-      state.exchEff = Math.max(0, realEff * 100);
-
-      state.tAfterExch = state.tExt + realEff * (state.tRet - state.tExt);
-
-      const deltaHeat = (state.v3vHeat / 100) * 16.0;
-      const deltaCool = (state.v3vCool / 100) * 13.0;
-      state.tSup = state.tAfterExch + deltaHeat - deltaCool;
-
-      const heatTransferredToSup = state.tAfterExch - state.tExt;
-      const flowRatioSupExt = state.flowExt > 0 ? state.flowSup / state.flowExt : 0;
-      state.tRejet = state.tRet - heatTransferredToSup * Math.min(1.2, flowRatioSupExt);
-
-      // 4. Puissances thermiques (kW)
+      // 7. Puissances thermiques (kW)
       state.kwRecovered = Math.abs((state.flowSup * 0.34 * (state.tAfterExch - state.tExt)) / 1000);
       state.kwCoils = Math.abs((state.flowSup * 0.34 * (state.tSup - state.tAfterExch)) / 1000);
 
-      // 5. Humidité absolue (g/kg)
+      // 8. Humidité absolue (g/kg)
       const pSat = 6.112 * Math.exp((17.67 * state.tExt) / (state.tExt + 243.5));
       const pVap = (state.rhExt / 100) * pSat;
       state.absHumidity = (621.98 * pVap) / (1013.25 - pVap);
 
-      // 6. Évaluation des alarmes GTB
+      // 9. Évaluation des alarmes GTB
       evaluateAlarms();
 
-      // 7. Mise à jour télémétrie DOM
+      // 10. Mise à jour télémétrie DOM (dont ΔT Soufflage - Reprise avec code couleur pédagogique)
+      if (dom.kpiDeltaT) {
+        const sign = state.deltaT > 0.05 ? "+" : "";
+        dom.kpiDeltaT.textContent = `${sign}${state.deltaT.toFixed(1)} °C`;
+        if (state.deltaT >= 3.0 && state.deltaT <= 10.0) {
+          dom.kpiDeltaT.className = "font-mono-tech font-bold text-orange-400 text-sm";
+        } else if (state.deltaT <= -4.0 && state.deltaT >= -10.0) {
+          dom.kpiDeltaT.className = "font-mono-tech font-bold text-sky-400 text-sm";
+        } else if (Math.abs(state.deltaT) < 4.0) {
+          dom.kpiDeltaT.className = "font-mono-tech font-bold text-emerald-400 text-sm";
+        } else {
+          dom.kpiDeltaT.className = "font-mono-tech font-bold text-amber-300 text-sm";
+        }
+      }
       dom.kpiEfficiency.textContent = `${state.exchEff.toFixed(1)}%`;
       dom.kpiRecoveredKw.textContent = `${state.kwRecovered.toFixed(1)} kW`;
       dom.kpiCoilsKw.textContent = `${state.kwCoils.toFixed(1)} kW`;
