@@ -16,13 +16,112 @@
   <style>
     :root {
       --bg-main: #0b0f17;
+      --bg-gradient: #0b0f17;
+      --bg-header: #0d121d;
       --bg-panel: #131a26;
       --bg-subpanel: #0e141f;
       --border-panel: #1e293b;
+      --border-subpanel: #1b2536;
       --accent-cyan: #38bdf8;
       --accent-green: #22c55e;
       --accent-orange: #f97316;
       --accent-red: #ef4444;
+    }
+
+    body[data-theme="dark"] {
+      --bg-main: #0b0f17;
+      --bg-gradient: #0b0f17;
+      --bg-header: #0d121d;
+      --bg-panel: #131a26;
+      --bg-subpanel: #0e141f;
+      --border-panel: #1e293b;
+      --border-subpanel: #1b2536;
+    }
+
+    body[data-theme="violet"] {
+      --bg-main: #050408;
+      --bg-gradient: radial-gradient(circle at 0% 0%, #4b2473 0%, #241038 40%, #050408 85%);
+      --bg-header: #120b1d;
+      --bg-panel: #140d1f;
+      --bg-subpanel: #0d0814;
+      --border-panel: #2e1d47;
+      --border-subpanel: #25173b;
+    }
+
+    body[data-theme="cyan"] {
+      --bg-main: #03060c;
+      --bg-gradient: radial-gradient(circle at 0% 0%, #06b6d4 0%, #0b2d4d 38%, #03060c 85%);
+      --bg-header: #08121e;
+      --bg-panel: #0a1624;
+      --bg-subpanel: #07101b;
+      --border-panel: #16324f;
+      --border-subpanel: #122840;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    html {
+      background-color: var(--bg-main);
+    }
+
+    body {
+      background-color: var(--bg-main);
+      background-image: var(--bg-gradient);
+      background-attachment: fixed;
+      color: #e2e8f0;
+      font-family: 'Inter', sans-serif;
+      margin: 0;
+      padding: 0;
+      overflow-x: hidden;
+      height: auto;
+    }
+
+    .font-mono-tech {
+      font-family: 'JetBrains Mono', monospace;
+    }
+
+    .font-display {
+      font-family: 'Rajdhani', sans-serif;
+    }
+
+    /* En-tête SCADA */
+    .scada-header {
+      background-color: var(--bg-header);
+      border-bottom: 1px solid var(--border-panel);
+    }
+
+    /* Panneaux SCADA */
+    .scada-panel {
+      background-color: var(--bg-panel);
+      border: 1px solid var(--border-panel);
+      border-radius: 10px;
+      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.4);
+    }
+
+    .scada-subpanel {
+      background-color: var(--bg-subpanel);
+      border: 1px solid var(--border-subpanel);
+      border-radius: 8px;
+    }
+
+    /* Pastilles sélecteur de thème */
+    .theme-dot {
+      width: 18px;
+      height: 18px;
+      border-radius: 9999px;
+      border: 2px solid rgba(255, 255, 255, 0.25);
+      cursor: pointer;
+      transition: transform 0.15s ease, border-color 0.15s ease;
+    }
+    .theme-dot:hover {
+      transform: scale(1.15);
+    }
+    .theme-dot.active {
+      border-color: #ffffff;
+      box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.25);
+      transform: scale(1.1);
     }
 
     * {
@@ -167,10 +266,10 @@
     }
   </style>
 </head>
-<body class="flex flex-col">
+<body class="flex flex-col" data-theme="dark">
 
   <!-- EN-TÊTE / HEADER -->
-  <header class="bg-[#0d121d] border-b border-[#1e293b] px-4 py-3 flex flex-wrap items-center justify-between gap-3 sticky top-0 z-30">
+  <header class="scada-header px-4 py-3 flex flex-wrap items-center justify-between gap-3 sticky top-0 z-30">
     <div class="flex items-center gap-3">
       <div class="w-9 h-9 rounded-lg bg-sky-500/10 border border-sky-400/40 flex items-center justify-center text-sky-400">
         <!-- Icône échangeur double flux SVG -->
@@ -187,7 +286,14 @@
       </div>
     </div>
 
-    <div class="flex items-center gap-3">
+    <div class="flex flex-wrap items-center gap-3">
+      <!-- 3 Pastilles de sélection de thème (léger CSS pur) -->
+      <div class="no-print flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-black/30 border border-white/10" title="Ambiance visuelle">
+        <button type="button" id="theme-btn-dark" onclick="setTheme('dark')" class="theme-dot active" style="background: #131a26;" title="Thème Sombre Léger (Par défaut)" aria-label="Thème Sombre Léger"></button>
+        <button type="button" id="theme-btn-violet" onclick="setTheme('violet')" class="theme-dot" style="background: radial-gradient(circle at 25% 25%, #6d35a6 0%, #241038 55%, #050408 100%);" title="Thème Violet vers Noir" aria-label="Thème Violet vers Noir"></button>
+        <button type="button" id="theme-btn-cyan" onclick="setTheme('cyan')" class="theme-dot" style="background: radial-gradient(circle at 25% 25%, #06b6d4 0%, #0b2d4d 55%, #03060c 100%);" title="Thème Bleu/Cyan vers Noir" aria-label="Thème Bleu/Cyan vers Noir"></button>
+      </div>
+
       <!-- Badge état global -->
       <div id="global-status-badge" class="px-3 py-1.5 rounded-md border border-emerald-500/40 bg-emerald-500/10 text-emerald-400 text-xs font-mono-tech font-semibold flex items-center gap-2">
         <span id="global-status-dot" class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
@@ -425,8 +531,8 @@
             <button type="button" onclick="toggleSeries('tRet')" id="leg-tRet" class="flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#0e141f] border border-amber-500/50 text-slate-200 cursor-pointer">
               <span class="w-3 h-1.5 bg-[#f59e0b] inline-block rounded"></span> T° Reprise
             </button>
-            <button type="button" onclick="toggleSeries('tRejet')" id="leg-tRejet" class="flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#0e141f] border border-teal-500/50 text-slate-200 cursor-pointer">
-              <span class="w-3 h-1.5 bg-[#2dd4bf] inline-block rounded"></span> T° Rejetée
+            <button type="button" onclick="toggleSeries('tRejet')" id="leg-tRejet" class="flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#0e141f] border border-green-700/70 text-slate-200 cursor-pointer">
+              <span class="w-3 h-1.5 bg-[#15803d] inline-block rounded"></span> T° Rejetée
             </button>
           </div>
         </div>
@@ -752,26 +858,31 @@
       addLog("Historique du journal de bord effacé.", "info");
     }
 
+    function setTheme(themeName) {
+      const validThemes = ["dark", "violet", "cyan"];
+      const chosen = validThemes.includes(themeName) ? themeName : "dark";
+      document.body.setAttribute("data-theme", chosen);
+      validThemes.forEach((t) => {
+        const btn = document.getElementById(`theme-btn-${t}`);
+        if (btn) {
+          btn.classList.toggle("active", t === chosen);
+        }
+      });
+    }
+
     function renderCasesButtons() {
+      if (!dom.casesGrid) return;
       dom.casesGrid.innerHTML = "";
       PRACTICAL_CASES.forEach((c) => {
+        const isActive = c.id === state.activeCaseId;
         const btn = document.createElement("button");
         btn.type = "button";
-        btn.id = `case-btn-${c.id}`;
-        const isDanger = c.tagColor === "red";
-        const isWarn = c.tagColor === "amber" || c.tagColor === "orange";
-        btn.className = `text-left px-2 py-1.5 rounded-md text-[11px] font-semibold transition cursor-pointer border truncate ${
-          c.id === state.activeCaseId
-            ? "bg-sky-500/20 border-sky-400 text-white shadow-[0_0_10px_rgba(56,189,248,0.2)]"
-            : isDanger
-            ? "bg-[#1a1316] hover:bg-red-950/50 border-red-500/30 text-red-200"
-            : isWarn
-            ? "bg-[#191712] hover:bg-amber-950/40 border-amber-500/25 text-amber-100"
-            : "bg-[#0e141f] hover:bg-[#192232] border-[#1e293b] text-slate-200"
-        }`;
         btn.textContent = c.shortTitle;
+        btn.className = isActive
+          ? "text-left text-[11px] font-semibold px-2.5 py-1.5 rounded bg-sky-500/25 border border-sky-400 text-white shadow-sm transition cursor-pointer truncate"
+          : "text-left text-[11px] font-medium px-2.5 py-1.5 rounded bg-[#0e141f] hover:bg-[#162030] border border-[#1e293b] text-slate-300 transition cursor-pointer truncate";
         btn.title = c.title;
-        btn.onclick = () => loadPracticalCase(c.id);
+        btn.addEventListener("click", () => loadPracticalCase(c.id));
         dom.casesGrid.appendChild(btn);
       });
     }
@@ -2060,7 +2171,7 @@
         { key: "tSouf", color: "#f43f5e" },
         { key: "tExt", color: "#38bdf8" },
         { key: "tRet", color: "#f59e0b" },
-        { key: "tRejet", color: "#2dd4bf" }
+        { key: "tRejet", color: "#15803d" }
       ];
 
       seriesConfig.forEach(({ key, color }) => {
