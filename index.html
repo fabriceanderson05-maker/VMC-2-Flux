@@ -271,11 +271,26 @@
   <!-- EN-TÊTE / HEADER -->
   <header class="scada-header px-4 py-3 flex flex-wrap items-center justify-between gap-3 sticky top-0 z-30">
     <div class="flex items-center gap-3">
-      <div class="w-9 h-9 rounded-lg bg-sky-500/10 border border-sky-400/40 flex items-center justify-center text-sky-400">
-        <!-- Icône échangeur double flux SVG -->
-        <svg class="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-          <path d="M4 7h6l4 10h6" stroke-linecap="round" stroke-linejoin="round"/>
-          <path d="M20 7h-6l-4 10H4" stroke-linecap="round" stroke-linejoin="round" opacity="0.65"/>
+      <div class="w-12 h-10 rounded-lg bg-[#05070b] border border-cyan-400/40 flex items-center justify-center overflow-hidden shadow-inner shrink-0" title="DEx">
+        <!-- Logo DEx vectoriel SVG fidèle (typographie cyan + vague ondulée) -->
+        <svg class="w-full h-full" viewBox="0 0 120 84" fill="none" xmlns="http://www.w3.org/2000/svg" aria-label="Logo DEx">
+          <rect width="120" height="84" fill="#05070b"/>
+          <!-- Onde sinusoïdale multi-fils en arrière-plan -->
+          <g stroke="#12b5d8" stroke-width="0.75" opacity="0.45">
+            <path d="M-4 44 C 22 28, 38 66, 66 56 C 90 47, 102 32, 124 34"/>
+            <path d="M-4 47 C 24 31, 40 69, 68 58 C 92 49, 104 35, 124 37"/>
+            <path d="M-4 50 C 26 34, 42 72, 70 60 C 94 51, 106 38, 124 40"/>
+            <path d="M-4 53 C 28 37, 44 75, 72 62 C 96 53, 108 41, 124 43"/>
+            <path d="M-4 56 C 30 40, 46 78, 74 64 C 98 55, 110 44, 124 46"/>
+            <path d="M-4 59 C 32 43, 48 80, 76 66 C 100 57, 112 47, 124 49"/>
+          </g>
+          <!-- Lettres D E X géométriques cyan -->
+          <!-- D -->
+          <path d="M13 24 H27 C37 24 43 31 43 42 C43 53 37 60 27 60 H13 V45 H22 V51 H27 C31.5 51 34 47.5 34 42 C34 36.5 31.5 33 27 33 H22 V39 H13 V24 Z" fill="#12b5d8"/>
+          <!-- E -->
+          <path d="M48 24 H72 V32.5 H57 V38 H69 V46 H57 V51.5 H72 V60 H48 V24 Z" fill="#12b5d8"/>
+          <!-- X -->
+          <path d="M76 24 H86.5 L93 34.5 L99.5 24 H110 L98.5 41.5 L110.5 60 H100 L93 48.5 L86 60 H75.5 L87.5 41.5 L76 24 Z" fill="#12b5d8"/>
         </svg>
       </div>
       <div>
@@ -2220,15 +2235,25 @@
         // En-tête sombre
         doc.setFillColor(11, 15, 23);
         doc.rect(0, 0, 210, 30, "F");
+
+        // Cartouche logo DEx dans le PDF
+        doc.setFillColor(5, 7, 11);
+        doc.setDrawColor(18, 181, 216);
+        doc.roundedRect(14, 6, 22, 18, 2, 2, "FD");
+        doc.setTextColor(18, 181, 216);
+        doc.setFont("helvetica", "bold");
+        doc.setFontSize(12);
+        doc.text("DEx", 25, 17, { align: "center" });
+
         doc.setTextColor(56, 189, 248);
         doc.setFont("helvetica", "bold");
-        doc.setFontSize(16);
-        doc.text("RAPPORT D'EXPLOITATION GTB — CTA DOUBLE FLUX", 14, 14);
+        doc.setFontSize(15);
+        doc.text("RAPPORT D'EXPLOITATION GTB — CTA DOUBLE FLUX", 41, 14);
 
         doc.setTextColor(200, 210, 220);
         doc.setFont("helvetica", "normal");
         doc.setFontSize(9.5);
-        doc.text(`Date & Heure du relevé : ${nowStr}   |   Mode : ${state.autoMode ? "Automatique (PID)" : "Manuel"}`, 14, 22);
+        doc.text(`Date & Heure du relevé : ${nowStr}   |   Mode : ${state.autoMode ? "Automatique (PID)" : "Manuel"}`, 41, 22);
 
         // Bandeau Alarme / État
         let y = 37;
