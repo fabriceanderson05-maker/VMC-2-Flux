@@ -40,7 +40,7 @@
 
     body[data-theme="violet"] {
       --bg-main: #050408;
-      --bg-gradient: radial-gradient(circle at 0% 0%, #4b2473 0%, #241038 40%, #050408 85%);
+      --bg-gradient: radial-gradient(circle at 100% 100%, #4b2473 0%, #241038 40%, #050408 85%);
       --bg-header: #120b1d;
       --bg-panel: #140d1f;
       --bg-subpanel: #0d0814;
@@ -50,7 +50,7 @@
 
     body[data-theme="cyan"] {
       --bg-main: #03060c;
-      --bg-gradient: radial-gradient(circle at 0% 0%, #06b6d4 0%, #0b2d4d 38%, #03060c 85%);
+      --bg-gradient: radial-gradient(circle at 100% 100%, #06b6d4 0%, #0b2d4d 38%, #03060c 85%);
       --bg-header: #08121e;
       --bg-panel: #0a1624;
       --bg-subpanel: #07101b;
@@ -290,8 +290,8 @@
       <!-- 3 Pastilles de sélection de thème (léger CSS pur) -->
       <div class="no-print flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-black/30 border border-white/10" title="Ambiance visuelle">
         <button type="button" id="theme-btn-dark" onclick="setTheme('dark')" class="theme-dot active" style="background: #131a26;" title="Thème Sombre Léger (Par défaut)" aria-label="Thème Sombre Léger"></button>
-        <button type="button" id="theme-btn-violet" onclick="setTheme('violet')" class="theme-dot" style="background: radial-gradient(circle at 25% 25%, #6d35a6 0%, #241038 55%, #050408 100%);" title="Thème Violet vers Noir" aria-label="Thème Violet vers Noir"></button>
-        <button type="button" id="theme-btn-cyan" onclick="setTheme('cyan')" class="theme-dot" style="background: radial-gradient(circle at 25% 25%, #06b6d4 0%, #0b2d4d 55%, #03060c 100%);" title="Thème Bleu/Cyan vers Noir" aria-label="Thème Bleu/Cyan vers Noir"></button>
+        <button type="button" id="theme-btn-violet" onclick="setTheme('violet')" class="theme-dot" style="background: radial-gradient(circle at 75% 75%, #6d35a6 0%, #241038 55%, #050408 100%);" title="Thème Violet en bas à droite" aria-label="Thème Violet en bas à droite"></button>
+        <button type="button" id="theme-btn-cyan" onclick="setTheme('cyan')" class="theme-dot" style="background: radial-gradient(circle at 75% 75%, #06b6d4 0%, #0b2d4d 55%, #03060c 100%);" title="Thème Bleu/Cyan en bas à droite" aria-label="Thème Bleu/Cyan en bas à droite"></button>
       </div>
 
       <!-- Badge état global -->
